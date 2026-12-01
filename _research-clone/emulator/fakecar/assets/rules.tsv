@@ -1,0 +1,9 @@
+# rules.tsv - how the fake "car" reacts when a CLIENT writes a property (adb injection bypasses rules).
+# Default for every property without a rule: the written value is stored as is and sent to listeners.
+#   <prop hex>  toggle  <cmd>  <a>  <b>     client writes <cmd> = button press: stored status flips between <a> and <b>
+#   <prop hex>  ignore                       accept the write, change nothing
+#
+# HVAC_AC_ON 0x21401023 (app id 0x15200505): the car's adaptapi (NativeModule.convertFunctionValueToPropValue) sends 1 for
+# BOTH true and false, and the real car reported status 2 while HVAC was off -> modelled as a press that flips 1 (on) / 2 (off).
+# ASSUMPTION - not yet confirmed on the real car.
+21401023	toggle	1	1	2

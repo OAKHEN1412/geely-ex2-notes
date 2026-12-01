@@ -92,7 +92,7 @@ final class QuickPanel {
         sAc.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 final boolean to = sAcVal == null || !sAcVal;
-                run(app, new Runnable() { public void run() { Vhal.setBool(app, Vhal.HVAC_AC_ON, to, Vhal.HVAC_AREAS); } });
+                run(app, new Runnable() { public void run() { Vhal.setAc(app, to); } });
             }
         });
         hv.addView(sAc, new LinearLayout.LayoutParams(dp(app, 96), dp(app, 56)));

@@ -39,6 +39,15 @@ public class DevService extends Service {
             try { SwcWatch.start(app); } catch (Throwable t) { Log.e(TAG, "SwcWatch", t); }
             // บันทึกการเดินทาง (อ่านค่ารถทุก 5 วิตอนจอเปิด)
             try { TripLog.start(app); } catch (Throwable t) { Log.e(TAG, "TripLog", t); }
+            // แอร์ล่วงหน้า/โหมดจอด (คืนโหมดที่ค้าง + ตั้งปลุกตารางเวลาใหม่หลังรีบูต) + โหมด Valet
+            try { ClimateKeeper.boot(app); } catch (Throwable t) { Log.e(TAG, "ClimateKeeper", t); }
+            // หน้าเว็บดูข้อมูลรถจากมือถือ (ตามสวิตช์ · ค่าเริ่มปิด)
+            try { WebDash.apply(app); } catch (Throwable t) { Log.e(TAG, "WebDash", t); }
+            try { Notify.start(app); } catch (Throwable t) { Log.e(TAG, "Notify", t); }   // แจ้งเตือน/คำสั่ง Telegram
+            try { BleServer.boot(app); } catch (Throwable t) { Log.e(TAG, "BleServer", t); }   // แอป iPhone ทาง BLE (ค่าเริ่มปิด)
+            ClimateKeeper.setListener(m -> Notify.send(app, "❄️ " + m));   // เหตุการณ์แอร์/โหมดจอด → มือถือ (send ไม่บล็อก)
+            // ฐานข้อมูลที่ชาร์จ (อัปเดตทุก 7 วันเมื่อมีเน็ต)
+            new Handler(Looper.getMainLooper()).postDelayed(() -> { try { ChargerDb.refreshIfStale(app); } catch (Throwable ignored) {} }, 120000);
             // เวลาไทย + ซิงก์เวลาจากเน็ต (จอเดิมใช้โซนจีน นาฬิกาเร็ว 1 ชม.)
             try { TimeKeeper.start(app); } catch (Throwable t) { Log.e(TAG, "TimeKeeper", t); }
             // แบ่งจอปิดแอนิเมชันชั่วคราว — ถ้า process ตายก่อนคืนค่า ให้คืนตอนนี้

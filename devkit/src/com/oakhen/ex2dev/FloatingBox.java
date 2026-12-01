@@ -214,6 +214,30 @@ public class FloatingBox {
             int hp = dp(ctx, 8); hint.setPadding(hp, hp, hp, hp);
             panel.addView(hint);
         }
+        Button voice = mkBtn(ctx, "🎤 สั่งเสียง");
+        voice.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { collapse(wm); VoiceCmd.toggle(ctx); }
+        });
+        panel.addView(voice);
+        if (TermuxRun.installed(ctx)) {
+            Button cc = mkBtn(ctx, "🤖 Claude Code");
+            cc.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { collapse(wm); ClaudeCode.openOnScreen(ctx); }
+            });
+            panel.addView(cc);
+        }
+        // ไอคอนบนหน้าหลักของรถเปิดแอพ Geely เดิม (launcher โชว์ไอคอนเดียวต่อแอพ) → ทางเข้าหน้า OAKHEN ที่แน่นอนคือปุ่มนี้
+        Button settings = mkBtn(ctx, "⚙️ หน้า OAKHEN");
+        settings.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                collapse(wm);
+                try {
+                    ctx.startActivity(new android.content.Intent(ctx, SettingsActivity.class)
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+                } catch (Throwable t) { android.util.Log.w("EX2Dev", "open settings", t); }
+            }
+        });
+        panel.addView(settings);
         Button min = mkBtn(ctx, "▽ ย่อ"); // ▽ ย่อ
         min.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { collapse(wm); }

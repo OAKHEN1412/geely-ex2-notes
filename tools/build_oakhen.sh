@@ -48,6 +48,7 @@ echo ">>> [3/6] rebrand app_name + version (build = จำนวน commit) + �
 BUILD_N=$(git -C "$REPO" rev-list --count HEAD)
 TOKEN_FILE="$REPO/_signing-kit/update-token.txt"   # GitHub fine-grained token: repo นี้ · Contents อ่านอย่างเดียว (git ไม่เก็บ _signing-kit/)
 mkdir -p "$WORK/assets"
+cp "$REPO/devkit/data/chargers_th.json" "$WORK/assets/" 2>/dev/null || echo "    (ไม่มี devkit/data/chargers_th.json — รัน py tools/fetch_chargers.py)"
 if [ -s "$TOKEN_FILE" ]; then
   { echo "repo=OAKHEN1412/geely-ex2-notes"; printf "token=%s
 " "$(tr -d ' 
@@ -90,6 +91,7 @@ inj='''        <service android:name="com.oakhen.ex2dev.DevService" android:expo
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
             </intent-filter>
         </receiver>
+        <receiver android:name="com.oakhen.ex2dev.VhalProbe" android:exported="false"/>
         <activity android:name="com.oakhen.ex2dev.SettingsActivity" android:exported="true" android:label="EX2 ตั้งค่า" android:theme="@android:style/Theme.Material">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
@@ -105,6 +107,22 @@ inj='''        <service android:name="com.oakhen.ex2dev.DevService" android:expo
 if 'android.permission.DEVICE_POWER' not in s:
     s=s.replace('<uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"/>',
                 '<uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"/>\n    <uses-permission android:name="android.permission.DEVICE_POWER"/>', 1)
+# วางแผนทริป (TripPlanner): OSRM สาธารณะรับ TLS ที่ Android 9 ไม่มี → อนุญาต HTTP เฉพาะโดเมนนี้ (ส่งแค่พิกัดต้น/ปลาย) ที่เหลือ HTTPS ตามเดิม
+io.open(w+"/res/xml/ex2_net.xml","w",encoding="utf-8").write('''<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">router.project-osrm.org</domain>
+    </domain-config>
+</network-security-config>
+''')
+if 'android:networkSecurityConfig' not in s:
+    s=s.replace('<application ', '<application android:networkSecurityConfig="@xml/ex2_net" ', 1)
+if 'com.termux.permission.RUN_COMMAND' not in s:   # สั่ง Claude Code / ex2 ใน Termux (TermuxRun)
+    s=s.replace('<uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"/>',
+                '<uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"/>\n    <uses-permission android:name="com.termux.permission.RUN_COMMAND"/>', 1)
+if 'android.permission.RECORD_AUDIO' not in s:   # สั่งงานด้วยเสียง (VoiceCmd)
+    s=s.replace('<uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"/>',
+                '<uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"/>\n    <uses-permission android:name="android.permission.RECORD_AUDIO"/>', 1)
 if 'com.oakhen.ex2dev.DevService' not in s:
     s=s.replace('    </application>', inj, 1)
 io.open(mp,'w',encoding='utf-8').write(s)

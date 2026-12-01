@@ -1,0 +1,751 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1f1d1a">
+<title>EX2 BY OAKHEN</title>
+<style>
+:root{--bg:#f6f3ee;--card:#fff;--ink:#1f1d1a;--muted:#6f6a62;--line:#e6e0d6;--clay:#c96442;--ok:#2f7d4f;--warn:#b5462f}
+@media (prefers-color-scheme:dark){:root{--bg:#1a1917;--card:#24221f;--ink:#f1ece4;--muted:#a39d93;--line:#34312c;--clay:#e07a55;--ok:#5bbf83;--warn:#ef7d63}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Thai",sans-serif;-webkit-tap-highlight-color:transparent}
+main{max-width:720px;margin:0 auto;padding:16px 16px calc(24px + env(safe-area-inset-bottom))}
+h1{font-size:18px;margin:4px 0 14px;display:flex;align-items:center;gap:8px}
+h1 .dot{width:10px;height:10px;border-radius:50%;background:var(--muted)}
+h1 .dot.on{background:var(--ok)}
+h2{font-size:14px;color:var(--muted);font-weight:600;margin:22px 0 8px;text-transform:uppercase;letter-spacing:.04em}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+@media (min-width:560px){.grid{grid-template-columns:repeat(3,1fr)}}
+.stat .k{font-size:13px;color:var(--muted)}
+.stat .v{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}
+.stat .v small{font-size:14px;font-weight:500;color:var(--muted);margin-left:3px}
+.hero{display:flex;align-items:center;gap:16px}
+.ring{--p:0;width:96px;height:96px;border-radius:50%;flex:none;display:grid;place-items:center;
+  background:conic-gradient(var(--clay) calc(var(--p)*1%),var(--line) 0)}
+.ring span{width:78px;height:78px;border-radius:50%;background:var(--card);display:grid;place-items:center;font-size:22px;font-weight:700}
+.hero .sub{color:var(--muted);font-size:14px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0}
+.row+.row{border-top:1px solid var(--line)}
+.step{display:flex;align-items:center;gap:10px}
+.step b{min-width:64px;text-align:center;font-size:20px;font-variant-numeric:tabular-nums}
+button{font:inherit;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:12px;min-height:44px;min-width:44px;padding:0 14px;cursor:pointer}
+button:active{transform:scale(.97)}
+button.primary{background:var(--clay);border-color:var(--clay);color:#fff}
+button.on{background:var(--ok);border-color:var(--ok);color:#fff}
+button:disabled{opacity:.45}
+.tabs{display:flex;gap:8px;margin:0 0 12px}
+.tabs button{flex:1}
+.tabs button[aria-selected=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:8px 4px;text-align:right;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--muted);font-weight:600}
+.muted{color:var(--muted);font-size:13px}
+.err{color:var(--warn);font-size:14px;min-height:20px;margin-top:8px}
+input{font:inherit;font-size:28px;letter-spacing:.35em;text-align:center;width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.bars{display:flex;align-items:flex-end;gap:4px;height:120px;margin-top:8px}
+.bars div{flex:1;background:var(--clay);border-radius:4px 4px 0 0;min-height:2px;position:relative}
+.bars div span{position:absolute;bottom:-18px;left:0;right:0;text-align:center;font-size:10px;color:var(--muted)}
+.hide{display:none!important}
+a{color:var(--clay)}
+</style>
+</head>
+<body>
+<main>
+  <h1><span class="dot" id="dot"></span>EX2 BY OAKHEN</h1>
+
+  <section id="pair" class="card hide">
+    <p style="margin-top:0">ใส่ PIN 6 หลักที่แสดงบนจอรถ<br><span class="muted">จอรถ → แอป EX2 BY OAKHEN → หน้าเว็บดูข้อมูลรถ</span></p>
+    <form id="pairForm">
+      <input id="pin" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required aria-label="PIN">
+      <button class="primary" style="width:100%;margin-top:12px">จับคู่มือถือนี้</button>
+    </form>
+    <div class="err" id="pairErr"></div>
+  </section>
+
+  <div id="app" class="hide">
+    <div class="tabs" role="tablist">
+      <button role="tab" aria-selected="true" data-tab="live">สด</button>
+      <button role="tab" aria-selected="false" data-tab="trips">ทริป &amp; ค่าใช้จ่าย</button>
+      <button role="tab" aria-selected="false" data-tab="energy">พลังงาน</button>
+      <button role="tab" aria-selected="false" data-tab="ai">ผู้ช่วย</button>
+    </div>
+
+    <section id="live">
+      <div class="card hero">
+        <div class="ring" id="ring"><span id="soc">–</span></div>
+        <div>
+          <div style="font-size:20px;font-weight:700" id="rangeTxt">ระยะวิ่งได้ – km</div>
+          <div class="sub" id="tripTxt">กำลังอ่านค่า…</div>
+          <div class="sub" id="ageTxt"></div>
+        </div>
+      </div>
+
+      <div class="grid" style="margin-top:10px">
+        <div class="card stat"><div class="k">ความเร็ว</div><div class="v" id="speed">–<small>km/h</small></div></div>
+        <div class="card stat"><div class="k">เกียร์</div><div class="v" id="gear">–</div></div>
+        <div class="card stat"><div class="k">ไมล์รวม</div><div class="v" id="odo">–<small>km</small></div></div>
+        <div class="card stat"><div class="k">สิ้นเปลืองเฉลี่ย*</div><div class="v" id="cons">–</div></div>
+        <div class="card stat"><div class="k">พลังงานขับเคลื่อน*</div><div class="v" id="pDrive">–</div></div>
+        <div class="card stat"><div class="k">พลังงานแบต*</div><div class="v" id="pBatt">–</div></div>
+      </div>
+      <p class="muted">* ค่าดิบจากรถ ยังไม่ได้ยืนยันหน่วย</p>
+
+      <h2>แอร์</h2>
+      <div class="card">
+        <div class="row"><span>A/C</span><button id="acBtn" disabled>–</button></div>
+        <div class="row"><span>อุณหภูมิ</span>
+          <div class="step"><button data-temp="-1" aria-label="ลดอุณหภูมิ">−</button><b id="temp">–</b><button data-temp="1" aria-label="เพิ่มอุณหภูมิ">+</button></div></div>
+        <div class="row"><span>พัดลม</span>
+          <div class="step"><button data-fan="-1" aria-label="ลดพัดลม">−</button><b id="fan">–</b><button data-fan="1" aria-label="เพิ่มพัดลม">+</button></div></div>
+        <div class="err" id="hvacErr"></div>
+      </div>
+
+      <h2>แอร์ล่วงหน้า &amp; โหมดจอด</h2>
+      <div class="card">
+        <div class="row"><b id="climState">–</b></div>
+        <div class="row"><span>อุณหภูมิ</span>
+          <div class="step"><button data-ct="-1" aria-label="ลดอุณหภูมิที่จะตั้ง">−</button><b id="climTemp">–</b><button data-ct="1" aria-label="เพิ่มอุณหภูมิที่จะตั้ง">+</button></div></div>
+        <div class="row"><span>นาน (แอร์ล่วงหน้า)</span>
+          <div class="step"><button data-cm="-5" aria-label="ลดเวลา">−</button><b id="climMin">–</b><button data-cm="5" aria-label="เพิ่มเวลา">+</button></div></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
+          <button class="primary" data-cs="precool">❄️ เปิดแอร์ล่วงหน้า</button>
+          <button id="climStop">หยุด</button>
+          <button data-cs="dog">🐶 โหมดสัตว์เลี้ยง</button>
+          <button data-cs="camp">⛺ โหมดแคมป์</button>
+        </div>
+        <div class="err" id="climErr"></div>
+        <p class="muted">โหมดสัตว์เลี้ยง/แคมป์ เปิดได้เฉพาะเกียร์ P · หยุดเองเมื่อแบตต่ำกว่า <span id="climSoc">–</span>% หรือเปลี่ยนเกียร์</p>
+      </div>
+
+      <h2>ตั้งเวลาเปิดแอร์</h2>
+      <div class="card">
+        <div id="climSched"></div>
+        <div style="display:flex;gap:8px;margin-top:8px">
+          <button id="climAdd" style="flex:1">+ เพิ่มเวลา</button>
+          <button class="primary" id="climSave" style="flex:1">บันทึก</button>
+        </div>
+        <p class="muted" id="climNext"></p>
+        <p class="muted">⚠️ ทำงานเฉพาะเมื่อจอรถเปิดอยู่ตอนถึงเวลา — ดับรถแล้วจอหลับ สั่งแอร์ไม่ได้</p>
+      </div>
+    </section>
+
+    <section id="trips" class="hide">
+      <div class="grid">
+        <div class="card stat"><div class="k">เดือนนี้</div><div class="v" id="mKm">–<small>km</small></div></div>
+        <div class="card stat"><div class="k">พลังงาน</div><div class="v" id="mKwh">–<small>kWh</small></div></div>
+        <div class="card stat"><div class="k">ค่าไฟ</div><div class="v" id="mCost">–<small>฿</small></div></div>
+      </div>
+      <h2>ระยะทางรายวัน (14 วัน)</h2>
+      <div class="card"><div class="bars" id="bars"></div><div style="height:16px"></div></div>
+      <h2>ทริปล่าสุด</h2>
+      <div class="card" style="overflow-x:auto">
+        <table><thead><tr><th>เวลา</th><th>km</th><th>แบต %</th><th>kWh</th><th>฿</th></tr></thead><tbody id="tripRows"></tbody></table>
+        <p class="muted" id="priceTxt"></p>
+        <a id="csv" href="#">ดาวน์โหลด CSV</a>
+      </div>
+    </section>
+
+    <section id="energy" class="hide">
+      <div class="card">
+        <div class="muted">คาดว่าวิ่งได้ (จากการขับจริง)</div>
+        <div style="font-size:40px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--clay)" id="ePred">–</div>
+        <div style="color:var(--muted)" id="eCar">–</div>
+        <div class="muted" id="eNote"></div>
+      </div>
+      <div class="grid" style="margin-top:10px">
+        <div class="card stat"><div class="k">สิ้นเปลือง</div><div class="v" id="eCons">–<small>Wh/km</small></div></div>
+        <div class="card stat"><div class="k">50 / 200 km ล่าสุด</div><div class="v" id="eWin">–</div></div>
+        <div class="card stat"><div class="k">แอร์กินไฟ</div><div class="v" id="eAc">–</div><div class="muted" id="eAcSub"></div></div>
+      </div>
+      <h2 id="eDriveTitle">แบต % ตามระยะทาง</h2>
+      <div class="card"><svg id="eSoc" viewBox="0 0 340 170" width="100%" role="img" aria-label="กราฟแบตตามระยะทาง"></svg></div>
+      <h2>Wh/km การขับล่าสุด</h2>
+      <div class="card"><svg id="eBars" viewBox="0 0 340 170" width="100%" role="img" aria-label="กราฟ Wh/km รายการขับ"></svg>
+        <p class="muted">เส้นประ = ค่าที่ใช้คาดการณ์ · วัดจาก % แบตที่ลด × ความจุ ÷ ระยะ (ไม่นับช่วงจอด/ชาร์จ) · แอร์กินไฟเป็นค่าประมาณ</p></div>
+    </section>
+
+    <section id="ai" class="hide">
+      <div class="card">
+        <div class="row"><span>Claude Code (แพ็กเกจ Pro/Max)</span><b id="ccState">–</b></div>
+        <p class="muted" style="margin:4px 0 10px">บนคอม รัน <code>claude setup-token</code> → ล็อกอิน → คัดลอก token (<code>sk-ant-oat01-…</code>) มาวางที่นี่ · ใช้สั่งรถผ่านไมค์ และเปิด <code>claude</code> ในแอป Termux บนจอได้ (auto mode)</p>
+        <input id="ccToken" type="password" autocomplete="off" placeholder="sk-ant-oat01-…" aria-label="Claude Code token" style="font-size:16px;letter-spacing:0;text-align:left">
+        <div style="display:flex;gap:8px;margin-top:10px">
+          <button class="primary" id="ccSave" style="flex:1">บันทึก + ทดสอบ</button>
+          <button id="ccCheck">ทดสอบ</button>
+          <button id="ccDel">ลบ</button>
+        </div>
+        <p id="ccMsg" class="muted" style="white-space:pre-wrap"></p>
+      </div>
+      <h2>Claude Code บนจอรถ — พิมพ์จากมือถือ</h2>
+      <div class="card">
+        <div style="display:flex;gap:8px;margin-bottom:10px">
+          <button id="ccOpen" style="flex:1">เปิดบนจอรถ</button>
+          <button id="ccLive" aria-pressed="false" style="flex:1">ดูหน้าจอสด</button>
+        </div>
+        <div id="ccLinks" style="display:flex;flex-direction:column;gap:6px;margin-bottom:8px"></div>
+        <pre id="ccScreen" style="background:#111;color:#ddd;font:11px/1.35 ui-monospace,Menlo,Consolas,monospace;padding:10px;border-radius:10px;overflow:auto;max-height:52vh;white-space:pre;margin:0">กด "ดูหน้าจอสด" เพื่อดูว่า Claude Code แสดงอะไรอยู่</pre>
+        <form id="ccForm" style="display:flex;gap:8px;margin-top:10px">
+          <input id="ccText" autocomplete="off" placeholder="พิมพ์ถึง Claude Code…" style="font-size:16px;letter-spacing:0;text-align:left;flex:1">
+          <button class="primary">ส่ง</button>
+        </form>
+        <div id="ccKeys" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">
+          <button data-k="enter">Enter</button><button data-k="esc">Esc</button><button data-k="up">↑</button><button data-k="down">↓</button>
+          <button data-k="tab">Tab</button><button data-k="btab">⇧Tab</button><button data-k="1">1</button><button data-k="2">2</button>
+          <button data-k="3">3</button><button data-k="bs">⌫</button><button data-k="ctrlc">Ctrl+C</button>
+        </div>
+        <p class="muted">⇧Tab = สลับโหมด (auto / plan / …) · ตัวเลข = เลือกตัวเลือกในเมนู · Ctrl+C = หยุด</p>
+      </div>
+
+      <h2>หรือ API key (จ่ายตามการใช้)</h2>
+      <div class="card">
+        <div class="row"><span>Claude</span><b id="aiState">–</b></div>
+        <p class="muted" style="margin:4px 0 10px">กดไมค์แล้วพูดประโยคยาว/หลายคำสั่ง → ส่งให้ Claude Haiku 5.5 (เรื่องยากส่งต่อ Claude Opus 5.5) · คำสั้นที่รู้จักทำทันทีไม่ผ่าน Claude</p>
+        <input id="aiKey" type="password" autocomplete="off" placeholder="sk-ant-…" aria-label="Claude API key" style="font-size:16px;letter-spacing:0;text-align:left">
+        <div style="display:flex;gap:8px;margin-top:10px">
+          <button class="primary" id="aiSave" style="flex:1">บันทึก key</button>
+          <button id="aiDel">ลบ key</button>
+        </div>
+        <p class="muted">key เก็บในจอรถเท่านั้น (ไม่อยู่ในแอป/คลาวด์ของเรา) · แนะนำสร้าง key แยกสำหรับรถ และตั้งวงเงินใน Claude Console</p>
+        <div class="err" id="aiErr"></div>
+      </div>
+      <h2>ลองสั่ง (พิมพ์แทนพูด)</h2>
+      <div class="card">
+        <form id="askForm" style="display:flex;gap:8px">
+          <input id="askText" autocomplete="off" placeholder="เช่น ร้อนจัง เปิดแอร์ 23 องศา แล้วบอกแบตที่เหลือ" style="font-size:16px;letter-spacing:0;text-align:left;flex:1">
+          <button class="primary">ส่ง</button>
+        </form>
+        <p id="askOut" style="white-space:pre-wrap;min-height:24px"></p>
+      </div>
+      <h2>การใช้งานเดือนนี้</h2>
+      <div class="card"><div id="aiUsage" class="muted">–</div></div>
+    </section>
+
+    <!-- แจ้งเตือน Telegram (TelegramApi.java · สคริปต์แยกท้ายไฟล์) -->
+    <details id="tgCard" class="card" style="margin-top:22px">
+      <summary style="font-weight:700;cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px">🔔 แจ้งเตือน Telegram <span id="tgBadge" class="muted" style="font-weight:400"></span></summary>
+      <ol class="muted" style="padding-left:20px;margin:8px 0 12px">
+        <li>ใน Telegram คุยกับ <a href="https://t.me/BotFather" target="_blank" rel="noopener">@BotFather</a> → ส่ง <code>/newbot</code> → ตั้งชื่อบอท → คัดลอก token</li>
+        <li>วาง token ด้านล่าง แล้วกด “บันทึก” (รถตรวจกับ Telegram ให้)</li>
+        <li>กด “ตรวจหา chat” → จะได้รหัส 6 หลัก → เปิดแชตกับบอทของคุณ พิมพ์ <code>/start รหัส</code> → กด “ตรวจหา chat” อีกครั้ง — ดูชื่อให้ตรงกับบัญชีคุณ</li>
+      </ol>
+      <div class="row"><span>บอท</span><b id="tgBot" style="text-align:right">–</b></div>
+      <div class="row"><span>ห้องคุย</span><b id="tgChat" style="text-align:right">–</b></div>
+      <input id="tgToken" type="password" autocomplete="off" placeholder="123456789:AA…" aria-label="Telegram bot token" style="font-size:16px;letter-spacing:0;text-align:left;margin-top:8px">
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">
+        <button class="primary" id="tgSave" style="flex:1">บันทึก</button>
+        <button id="tgDetect">ตรวจหา chat</button>
+        <button id="tgTest">ส่งข้อความทดสอบ</button>
+        <button id="tgDel">ลบ</button>
+      </div>
+      <p id="tgMsg" class="muted" style="white-space:pre-wrap;min-height:20px"></p>
+      <div class="row"><span>ชาร์จเสร็จ / ถึงเป้า <span class="muted">(ประเมินจากแบตที่เพิ่ม)</span></span><button data-tg="ntf_charge">–</button></div>
+      <div class="row"><span>เป้าชาร์จ</span><div class="step"><button data-tgt="-5" aria-label="ลดเป้าชาร์จ">−</button><b id="tgTarget">–</b><button data-tgt="5" aria-label="เพิ่มเป้าชาร์จ">+</button></div></div>
+      <div class="row"><span>แบตต่ำ</span><button data-tg="ntf_lowbat">–</button></div>
+      <div class="row"><span>สรุปเมื่อจบทริป</span><button data-tg="ntf_trip">–</button></div>
+      <div class="row"><span>Sentry-lite ประตู/ล็อก <span class="muted">(ทดลอง · ยังไม่ยืนยันบนรถ)</span></span><button data-tg="ntf_sentry">–</button></div>
+      <div class="row"><span>สั่งรถผ่าน Telegram <span class="muted">(/status /ac /temp /fan /charger)</span></span><button data-tg="tg_remote">–</button></div>
+      <p id="tgStatus" class="muted" style="white-space:pre-wrap"></p>
+      <p class="muted">token และห้องคุยเก็บในจอรถเท่านั้น หน้านี้เห็นแค่แบบปิดบัง · คำสั่งรับเฉพาะห้องคุยที่จับคู่ และสั่งได้เฉพาะแอร์</p>
+    </details>
+
+    <p class="muted" style="margin-top:24px">ดูได้เฉพาะตอนจอรถเปิดและอยู่ Wi-Fi วงเดียวกัน · <a href="#" id="unpair">เลิกจับคู่มือถือนี้</a></p>
+  </div>
+</main>
+<script>
+(function(){
+  var T = null;
+  try { T = localStorage.getItem('ex2token'); } catch (e) {}
+  var $ = function(id){ return document.getElementById(id); };
+  var GEAR = {1:'N',2:'R',4:'P',8:'D'};
+  var last = null, busy = false, timer = null;
+
+  function api(method, path, body){
+    var h = {};
+    if (T) h['X-Token'] = T;
+    if (body) h['Content-Type'] = 'application/x-www-form-urlencoded';
+    return fetch(path, {method: method, headers: h, body: body || undefined, cache: 'no-store'})
+      .then(function(r){ return r.json().then(function(j){ j._status = r.status; return j; }); });
+  }
+  function fmt(v, d){ return v == null ? '–' : Number(v).toFixed(d); }
+  function show(paired){
+    $('pair').classList.toggle('hide', paired);
+    $('app').classList.toggle('hide', !paired);
+  }
+  function unpaired(){
+    T = null; try { localStorage.removeItem('ex2token'); } catch (e) {}
+    show(false); clearInterval(timer);
+  }
+
+  $('pairForm').onsubmit = function(ev){
+    ev.preventDefault();
+    $('pairErr').textContent = '';
+    api('POST', '/api/pair', 'pin=' + encodeURIComponent($('pin').value)).then(function(j){
+      if (j.token) {
+        T = j.token; try { localStorage.setItem('ex2token', T); } catch (e) {}
+        start();
+      } else if (j.error === 'locked') $('pairErr').textContent = 'ใส่ผิดหลายครั้ง รอ ' + j.wait + ' วินาที';
+      else $('pairErr').textContent = 'PIN ไม่ถูกต้อง';
+    }).catch(function(){ $('pairErr').textContent = 'ต่อจอรถไม่ได้'; });
+  };
+  $('unpair').onclick = function(ev){ ev.preventDefault(); unpaired(); };
+
+  document.querySelectorAll('[role=tab]').forEach(function(b){
+    b.onclick = function(){
+      document.querySelectorAll('[role=tab]').forEach(function(x){ x.setAttribute('aria-selected', x === b); });
+      $('live').classList.toggle('hide', b.dataset.tab !== 'live');
+      $('trips').classList.toggle('hide', b.dataset.tab !== 'trips');
+      $('ai').classList.toggle('hide', b.dataset.tab !== 'ai');
+      $('energy').classList.toggle('hide', b.dataset.tab !== 'energy');
+      if (b.dataset.tab === 'energy') loadEnergy();
+      if (b.dataset.tab === 'trips') loadTrips();
+      if (b.dataset.tab === 'ai') loadAi();
+    };
+  });
+
+  function render(j){
+    last = j;
+    $('dot').classList.toggle('on', !!j.car);
+    var soc = j.soc == null ? null : Math.round(j.soc);
+    $('ring').style.setProperty('--p', soc || 0);
+    $('soc').textContent = soc == null ? '–' : soc + '%';
+    $('rangeTxt').textContent = 'ระยะวิ่งได้ ' + fmt(j.range, 0) + ' km';
+    $('tripTxt').textContent = j.car ? (j.trip || '') : 'เชื่อมต่อระบบรถไม่ได้';
+    $('speed').innerHTML = fmt(j.speed, 0) + '<small>km/h</small>';
+    $('gear').textContent = j.gear == null ? '–' : (GEAR[j.gear] || j.gear);
+    $('odo').innerHTML = fmt(j.odo, 0) + '<small>km</small>';
+    $('cons').textContent = fmt(j.cons, 1);
+    $('pDrive').textContent = fmt(j.pDrive, 1);
+    $('pBatt').textContent = fmt(j.pBatt, 1);
+    var ac = $('acBtn');
+    ac.disabled = j.ac == null;
+    ac.textContent = j.ac == null ? '–' : j.ac ? 'เปิดอยู่' : 'ปิดอยู่';
+    ac.classList.toggle('on', !!j.ac);
+    $('temp').textContent = j.temp == null ? '–' : Number(j.temp).toFixed(1) + '°';
+    $('fan').textContent = j.fan == null ? '–' : j.fan;
+    $('ageTxt').textContent = 'อัปเดต ' + new Date(j.now || Date.now()).toLocaleTimeString('th-TH');
+  }
+
+  function poll(){
+    if (document.hidden || busy) return;
+    api('GET', '/api/live').then(function(j){
+      if (j._status === 401) return unpaired();
+      render(j);
+    }).catch(function(){ $('dot').classList.remove('on'); $('tripTxt').textContent = 'ต่อจอรถไม่ได้ (จอดับหรือคนละ Wi-Fi?)'; });
+  }
+
+  function hvac(body){
+    busy = true; $('hvacErr').textContent = '';
+    api('POST', '/api/hvac', body).then(function(j){
+      if (j._status === 401) return unpaired();
+      if (j.error) $('hvacErr').textContent = 'สั่งไม่สำเร็จ (' + j.error + ')';
+      else render(j);
+    }).catch(function(){ $('hvacErr').textContent = 'ต่อจอรถไม่ได้'; })
+      .then(function(){ busy = false; });
+  }
+  $('acBtn').onclick = function(){ if (last && last.ac != null) hvac('ac=' + (last.ac ? 0 : 1)); };
+  document.querySelectorAll('[data-temp]').forEach(function(b){
+    b.onclick = function(){ if (last && last.temp != null) hvac('temp=' + (Number(last.temp) + 0.5 * Number(b.dataset.temp))); };
+  });
+  document.querySelectorAll('[data-fan]').forEach(function(b){
+    b.onclick = function(){ if (last && last.fan != null) hvac('fan=' + (Number(last.fan) + Number(b.dataset.fan))); };
+  });
+
+  function loadTrips(){
+    api('GET', '/api/trips').then(function(j){
+      if (j._status === 401) return unpaired();
+      var now = new Date(), m0 = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+      var km = 0, kwh = 0, cost = 0, days = {};
+      j.trips.forEach(function(t){
+        if (t.start >= m0) { km += t.km; kwh += t.kwh; cost += t.cost; }
+        var d = new Date(t.start); var key = d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate();
+        days[key] = (days[key] || 0) + t.km;
+      });
+      $('mKm').innerHTML = km.toFixed(0) + '<small>km</small>';
+      $('mKwh').innerHTML = kwh.toFixed(1) + '<small>kWh</small>';
+      $('mCost').innerHTML = cost.toFixed(0) + '<small>฿</small>';
+      var bars = $('bars'); bars.innerHTML = '';
+      var vals = [];
+      for (var i = 13; i >= 0; i--) {
+        var d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+        vals.push({d: d, v: days[d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate()] || 0});
+      }
+      var max = Math.max.apply(null, vals.map(function(x){ return x.v; }).concat([1]));
+      vals.forEach(function(x){
+        var el = document.createElement('div');
+        el.style.height = (x.v / max * 100) + '%';
+        el.title = x.d.toLocaleDateString('th-TH') + ': ' + x.v.toFixed(1) + ' km';
+        var s = document.createElement('span'); s.textContent = x.d.getDate(); el.appendChild(s);
+        bars.appendChild(el);
+      });
+      var rows = $('tripRows'); rows.innerHTML = '';
+      j.trips.slice(-30).reverse().forEach(function(t){
+        var tr = document.createElement('tr');
+        var d = new Date(t.start);
+        [d.toLocaleDateString('th-TH', {day:'numeric', month:'short'}) + ' ' + d.toLocaleTimeString('th-TH', {hour:'2-digit', minute:'2-digit'}),
+         t.km.toFixed(1),
+         t.socStart == null ? '–' : Math.round(t.socStart) + '→' + Math.round(t.socEnd),
+         t.kwh.toFixed(1), t.cost.toFixed(0) + (t.manualCost ? '*' : '')].forEach(function(c){
+          var td = document.createElement('td'); td.textContent = c; tr.appendChild(td);
+        });
+        rows.appendChild(tr);
+      });
+      if (!j.trips.length) rows.innerHTML = '<tr><td colspan="5" class="muted">ยังไม่มีทริป</td></tr>';
+      $('priceTxt').textContent = 'คิดค่าไฟ ' + j.price + ' ฿/kWh · แบต ' + j.capacity + ' kWh · * = ใส่ค่าใช้จ่ายเอง';
+      $('csv').href = '/trips.csv?t=' + encodeURIComponent(T);
+    });
+  }
+
+  // ---------- พลังงาน (SVG ในหน้า ไม่ใช้ไลบรารี) ----------
+  function svgEl(tag, a, text){
+    var e = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (var k in a) e.setAttribute(k, a[k]);
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function cv(n){ return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+  function axes(svg, lo, hi, unit, L, R, T, B){
+    for (var i = 0; i <= 3; i++) {
+      var v = lo + (hi - lo) * i / 3, y = B - (v - lo) / (hi - lo) * (B - T);
+      svg.appendChild(svgEl('line', {x1: L, x2: R, y1: y, y2: y, stroke: cv('--line')}));
+      svg.appendChild(svgEl('text', {x: L - 4, y: y + 4, 'text-anchor': 'end', 'font-size': 10, fill: cv('--muted')}, Math.round(v) + unit));
+    }
+  }
+  function empty(svg, msg){ svg.appendChild(svgEl('text', {x: 170, y: 88, 'text-anchor': 'middle', 'font-size': 12, fill: cv('--muted')}, msg)); }
+  function loadEnergy(){
+    api('GET', '/api/energy').then(function(j){
+      if (j._status === 401) return unpaired();
+      if (j.error) { $('eNote').textContent = 'คำนวณไม่ได้'; return; }
+      $('ePred').textContent = j.predicted_range_km == null ? '–' : j.predicted_range_km + ' km';
+      var car = 'รถบอก ' + (j.car_range_km == null ? '–' : j.car_range_km + ' km');
+      if (j.soc != null) car += ' · แบต ' + Math.round(j.soc) + '%';
+      $('eCar').textContent = car;
+      $('eNote').textContent = ({high: 'มั่นใจสูง', mid: 'มั่นใจปานกลาง', low: 'ข้อมูลยังน้อย'})[j.confidence] + ' · ' + j.note;
+      $('eCons').innerHTML = j.consumption_wh_km + '<small>Wh/km</small>';
+      $('eWin').textContent = (j.last50_wh_km == null ? '–' : j.last50_wh_km) + ' / ' + (j.last200_wh_km == null ? '–' : j.last200_wh_km);
+      $('eAc').textContent = j.ac_energy_pct == null ? '–' : '~' + j.ac_energy_pct + '%';
+      $('eAcSub').textContent = (j.ac_time_pct == null ? '' : 'เปิด ' + j.ac_time_pct + '% ของเวลาขับ') +
+        (j.ac_off_gain_km >= 1 ? ' · ปิดแล้ววิ่งเพิ่ม ~' + j.ac_off_gain_km + ' km' : '');
+      // แบต % ตามระยะ (เส้นประ = ถ้าใช้ไฟตามอัตราที่คาด)
+      var svg = $('eSoc'), d = j.drive || {}, pts = d.points || [], L = 34, R = 334, T = 8, B = 148;
+      svg.innerHTML = '';
+      $('eDriveTitle').textContent = 'แบต % ตามระยะทาง' + (d.start ? (d.active ? ' — การขับตอนนี้' : ' — การขับล่าสุด ' +
+        new Date(d.start).toLocaleString('th-TH', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'})) : '');
+      if (!pts.length) empty(svg, 'ยังไม่มีข้อมูลการขับ');
+      else {
+        var maxX = Math.max(1, pts[pts.length - 1][0]), lo = 100, hi = 0, slope = j.consumption_wh_km / (j.capacity_kwh * 10);
+        pts.forEach(function(p){ lo = Math.min(lo, p[1]); hi = Math.max(hi, p[1]); });
+        lo = Math.min(lo, pts[0][1] - slope * maxX);
+        lo = Math.max(0, Math.floor((lo - 2) / 5) * 5); hi = Math.min(100, Math.ceil((hi + 2) / 5) * 5);
+        if (hi - lo < 10) { hi = Math.min(100, lo + 10); lo = hi - 10; }
+        axes(svg, lo, hi, '%', L, R, T, B);
+        var X = function(x){ return L + x / maxX * (R - L); }, Y = function(v){ return B - (v - lo) / (hi - lo) * (B - T); };
+        for (var i = 0; i <= 4; i++) svg.appendChild(svgEl('text', {x: X(maxX * i / 4), y: B + 16, 'text-anchor': 'middle', 'font-size': 10, fill: cv('--muted')},
+          (maxX * i / 4).toFixed(maxX >= 10 ? 0 : 1) + (i === 0 ? ' km' : '')));
+        svg.appendChild(svgEl('line', {x1: X(0), y1: Y(pts[0][1]), x2: X(maxX), y2: Y(pts[0][1] - slope * maxX), stroke: cv('--muted'), 'stroke-dasharray': '5 4'}));
+        svg.appendChild(svgEl('polyline', {points: pts.map(function(p){ return X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1); }).join(' '),
+          fill: 'none', stroke: cv('--ok'), 'stroke-width': 2.5, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'}));
+      }
+      // แท่ง Wh/km (เก่า → ใหม่)
+      var bs = $('eBars'), tr = (j.recent_drives || []).slice(0, 10).reverse();
+      bs.innerHTML = '';
+      if (!tr.length) empty(bs, 'ยังไม่มีการขับที่ยาวพอ');
+      else {
+        var top = j.consumption_wh_km * 1.3;
+        tr.forEach(function(t){ if (t.wh_km != null) top = Math.max(top, t.wh_km * 1.15); });
+        top = Math.ceil(top / 50) * 50;
+        axes(bs, 0, top, '', L, R, T, B);
+        var slot = (R - L) / Math.max(tr.length, 6), bw = slot * 0.62;
+        tr.forEach(function(t, i){
+          var cx = L + slot * (i + 0.5);
+          if (t.wh_km != null) {
+            var y = B - t.wh_km / top * (B - T);
+            var r = svgEl('rect', {x: cx - bw / 2, y: y, width: bw, height: B - y, rx: 3, fill: cv('--clay')});
+            r.appendChild(svgEl('title', {}, new Date(t.start).toLocaleString('th-TH') + ' · ' + t.km + ' km · ' + t.wh_km + ' Wh/km' +
+              (t.ac_pct == null ? '' : ' · แอร์ ' + t.ac_pct + '%')));
+            bs.appendChild(r);
+            bs.appendChild(svgEl('text', {x: cx, y: y - 3, 'text-anchor': 'middle', 'font-size': 10, fill: cv('--ink')}, t.wh_km));
+          } else bs.appendChild(svgEl('text', {x: cx, y: B - 4, 'text-anchor': 'middle', 'font-size': 9, fill: cv('--muted')}, 'สั้น'));
+          bs.appendChild(svgEl('text', {x: cx, y: B + 16, 'text-anchor': 'middle', 'font-size': 9, fill: cv('--muted')}, Math.round(t.km) + 'km'));
+        });
+        var ry = B - j.consumption_wh_km / top * (B - T);
+        bs.appendChild(svgEl('line', {x1: L, x2: R, y1: ry, y2: ry, stroke: cv('--muted'), 'stroke-dasharray': '5 4'}));
+      }
+    }).catch(function(){ $('eNote').textContent = 'ต่อจอรถไม่ได้'; });
+  }
+
+  function renderAi(j){
+    if (j._status === 401) return unpaired();
+    $('aiState').textContent = j.configured ? 'พร้อม (' + j.hint + ')' : 'ยังไม่ใส่ key';
+    var u = j.usage || {}, m = u.models || {}, lines = [];
+    Object.keys(m).forEach(function(k){
+      lines.push(k + ': ' + m[k].calls + ' ครั้ง · เข้า ' + m[k].in + ' / ออก ' + m[k].out + ' token');
+    });
+    $('aiUsage').textContent = lines.length ? lines.join('\n') + '\nประมาณ $' + u.usd_estimate + ' (ไม่หักส่วนลด cache — จริงต่ำกว่านี้)' : 'ยังไม่มีการใช้งาน';
+    $('aiUsage').style.whiteSpace = 'pre-wrap';
+  }
+  function renderCc(j){
+    if (j._status === 401) return unpaired();
+    $('ccState').textContent = !j.termux ? 'ยังไม่มี Termux' : j.configured ? 'ตั้งแล้ว (' + j.hint + ')' : 'ยังไม่ใส่ token';
+    if (j.message) $('ccMsg').textContent = j.message;
+    else if (j.lastCheck) $('ccMsg').textContent = 'ทดสอบล่าสุด ' + j.lastCheck;
+  }
+  function ccPost(body, busyText){
+    $('ccMsg').textContent = busyText;
+    ['ccSave','ccCheck','ccDel'].forEach(function(id){ $(id).disabled = true; });
+    return api('POST', '/api/claudecode', body).then(function(j){
+      if (j.error === 'bad_token') $('ccMsg').textContent = 'รูปแบบไม่ถูกต้อง: ต้องเป็น token จาก claude setup-token (ขึ้นต้น sk-ant-oat)\nที่วางมา: ขึ้นต้น "' + (j.head || '') + '…" ยาว ' + j.length + ' ตัว' + (j.badChars ? ' · มีอักขระแปลก: ' + JSON.stringify(j.badChars) : '');
+      else { $('ccToken').value = ''; renderCc(j); }
+    }).catch(function(){ $('ccMsg').textContent = 'ต่อจอรถไม่ได้'; })
+      .then(function(){ ['ccSave','ccCheck','ccDel'].forEach(function(id){ $(id).disabled = false; }); });
+  }
+  $('ccSave').onclick = function(){ var t = $('ccToken').value.trim(); if (t) ccPost('token=' + encodeURIComponent(t), 'กำลังบันทึกและทดสอบ Claude Code บนจอรถ… (ประมาณ 10–30 วินาที)'); };
+  $('ccCheck').onclick = function(){ ccPost('check=1', 'กำลังทดสอบ…'); };
+  $('ccDel').onclick = function(){ if (confirm('ลบ Claude Code token ออกจากรถ?')) ccPost('remove=1', 'กำลังลบ…'); };
+  var ccTimer = null;
+  function ccScreen(){
+    if (document.hidden || $('ai').classList.contains('hide')) return;
+    api('GET', '/api/cc/screen').then(function(j){
+      if (j._status === 401) return unpaired();
+      if (j.screen != null) {
+        // ลิงก์ในหน้าจอ (เช่น ลิงก์ล็อกอินจาก /login) → ปุ่มกดเปิดในมือถือ
+        var box = $('ccLinks'); box.innerHTML = '';
+        var urls = (j.screen.replace(/\n(?=\S)/g, '').match(/https:\/\/[^\s"'<>]+/g) || []).filter(function(u, i, a){ return a.indexOf(u) === i && /claude\.(ai|com)|anthropic\.com/.test(u); });
+        urls.slice(-2).forEach(function(u){
+          var a = document.createElement('a'); a.href = u; a.target = '_blank'; a.rel = 'noopener';
+          a.textContent = '🔗 เปิดลิงก์ล็อกอิน: ' + u.slice(0, 48) + '…';
+          a.style.cssText = 'display:block;padding:12px;border-radius:12px;background:var(--clay);color:#fff;text-decoration:none;font-size:14px;word-break:break-all';
+          box.appendChild(a);
+        });
+      }
+      if (j.screen != null) { var el = $('ccScreen'); var atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 20; el.textContent = j.screen; if (atEnd) el.scrollTop = el.scrollHeight; }
+    });
+  }
+  function ccLive(on){
+    $('ccLive').setAttribute('aria-pressed', on); $('ccLive').classList.toggle('on', on);
+    $('ccLive').textContent = on ? 'หยุดดู' : 'ดูหน้าจอสด';
+    clearInterval(ccTimer); ccTimer = null;
+    if (on) { ccScreen(); ccTimer = setInterval(ccScreen, 2500); }
+  }
+  $('ccLive').onclick = function(){ ccLive(!ccTimer); };
+  $('ccOpen').onclick = function(){ api('POST', '/api/cc/open', 'x=1').then(function(){ ccLive(true); }); };
+  $('ccForm').onsubmit = function(ev){
+    ev.preventDefault();
+    var t = $('ccText').value; if (!t.trim()) return;
+    api('POST', '/api/cc/send', 'text=' + encodeURIComponent(t)).then(function(j){
+      if (j.error) $('ccScreen').textContent = 'ส่งไม่สำเร็จ: ' + j.error;
+      else { $('ccText').value = ''; if (!ccTimer) ccLive(true); setTimeout(ccScreen, 800); }
+    });
+  };
+  document.querySelectorAll('#ccKeys [data-k]').forEach(function(b){
+    b.onclick = function(){ api('POST', '/api/cc/key', 'key=' + b.dataset.k).then(function(){ setTimeout(ccScreen, 500); }); };
+  });
+
+  function loadAi(){ api('GET', '/api/claude').then(renderAi); api('GET', '/api/claudecode').then(renderCc); }
+  function saveKey(k){
+    $('aiErr').textContent = '';
+    api('POST', '/api/claude', 'key=' + encodeURIComponent(k)).then(function(j){
+      if (j.error === 'bad_key') $('aiErr').textContent = 'รูปแบบ key ไม่ถูกต้อง (ต้องขึ้นต้นด้วย sk-ant-)';
+      else { $('aiKey').value = ''; renderAi(j); }
+    }).catch(function(){ $('aiErr').textContent = 'ต่อจอรถไม่ได้'; });
+  }
+  $('aiSave').onclick = function(){ if ($('aiKey').value.trim()) saveKey($('aiKey').value.trim()); };
+  $('aiDel').onclick = function(){ if (confirm('ลบ Claude API key ออกจากรถ?')) saveKey(''); };
+  $('askForm').onsubmit = function(ev){
+    ev.preventDefault();
+    var q = $('askText').value.trim(); if (!q) return;
+    $('askOut').textContent = 'กำลังถาม Claude…';
+    api('POST', '/api/ask', 'text=' + encodeURIComponent(q)).then(function(j){
+      if (j._status === 401) return unpaired();
+      $('askOut').textContent = j.answer || (j.error === 'no_key' ? 'ยังไม่ได้ใส่ key' : 'ผิดพลาด: ' + j.error);
+      loadAi(); poll();
+    }).catch(function(){ $('askOut').textContent = 'ต่อจอรถไม่ได้'; });
+  };
+
+  function start(){
+    show(true); poll();
+    clearInterval(timer); timer = setInterval(poll, 2000);
+  }
+  document.addEventListener('visibilitychange', function(){ if (!document.hidden && T) poll(); });
+  if (T) start(); else show(false);
+})();
+</script>
+<script>
+/* แอร์ล่วงหน้า / โหมดจอด / ตารางเวลา (ClimateApi) — แยกจากสคริปต์หลัก ใช้ token เดียวกัน */
+(function(){
+  var $ = function(id){ return document.getElementById(id); };
+  var DAYS = [[1,'จ'],[2,'อ'],[3,'พ'],[4,'พฤ'],[5,'ศ'],[6,'ส'],[0,'อา']];
+  var temp = null, mins = null, sched = null, dirty = false, busy = false;
+  function api(method, path, body){
+    var h = {}, t = null;
+    try { t = localStorage.getItem('ex2token'); } catch (e) {}
+    if (t) h['X-Token'] = t;
+    if (body) h['Content-Type'] = 'application/x-www-form-urlencoded';
+    return fetch(path, {method: method, headers: h, body: body || undefined, cache: 'no-store'})
+      .then(function(r){ return r.json().then(function(j){ j._status = r.status; return j; }); });
+  }
+  function fmtT(v){ v = Number(v); return (v % 1 ? v.toFixed(1) : String(v)) + '°'; }
+  function paint(){
+    $('climTemp').textContent = temp == null ? '–' : fmtT(temp);
+    $('climMin').textContent = mins == null ? '–' : mins + ' นาที';
+  }
+  function render(j){
+    var s = j.status || {};
+    $('climState').textContent = s.text || '–';
+    $('climStop').disabled = s.mode === 'none';
+    $('climSoc').textContent = j.minSoc;
+    $('climNext').textContent = j.next || '';
+    if (temp == null) temp = j.preTemp;
+    if (mins == null) mins = j.preMin;
+    paint();
+    if (!dirty) { sched = j.schedules || []; drawSched(); }
+  }
+  function load(){
+    if (document.hidden || busy || $('app').classList.contains('hide') || $('live').classList.contains('hide')) return;
+    api('GET', '/api/climate').then(function(j){ if (j._status === 200) render(j); }).catch(function(){});
+  }
+  function post(path, body){
+    busy = true; $('climErr').textContent = '';
+    return api('POST', path, body).then(function(j){
+      if (j.error) $('climErr').textContent = 'ไม่สำเร็จ (' + j.error + ')';
+      else { render(j); if (j.result && j.result.indexOf('⚠') === 0) $('climErr').textContent = j.result; }
+      return j;
+    }).catch(function(){ $('climErr').textContent = 'ต่อจอรถไม่ได้'; }).then(function(j){ busy = false; return j; });
+  }
+  document.querySelectorAll('[data-ct]').forEach(function(b){
+    b.onclick = function(){ if (temp != null) { temp = Math.max(16, Math.min(32, Number(temp) + 0.5 * Number(b.dataset.ct))); paint(); } };
+  });
+  document.querySelectorAll('[data-cm]').forEach(function(b){
+    b.onclick = function(){ if (mins != null) { mins = Math.max(5, Math.min(60, Number(mins) + Number(b.dataset.cm))); paint(); } };
+  });
+  document.querySelectorAll('[data-cs]').forEach(function(b){
+    b.onclick = function(){
+      if (temp == null) return;
+      post('/api/climate/start', 'mode=' + b.dataset.cs + '&temp=' + temp + (b.dataset.cs === 'precool' ? '&min=' + mins : ''));
+    };
+  });
+  $('climStop').onclick = function(){ post('/api/climate/stop', 'x=1'); };
+
+  function el(tag, text, style){ var e = document.createElement(tag); if (text != null) e.textContent = text; if (style) e.style.cssText = style; return e; }
+  function sel(vals, cur, label, onch){
+    var s = el('select', null, 'font:inherit;padding:8px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:44px');
+    s.setAttribute('aria-label', label);
+    vals.forEach(function(v){ var o = el('option', v[1]); o.value = v[0]; if (String(v[0]) === String(cur)) o.selected = true; s.appendChild(o); });
+    s.onchange = function(){ onch(s.value); dirty = true; };
+    return s;
+  }
+  function range(a, b, step, fmt){ var r = []; for (var v = a; v <= b + 1e-9; v += step) r.push([v, fmt(v)]); return r; }
+  function drawSched(){
+    var box = $('climSched'); box.textContent = '';
+    if (!sched.length) box.appendChild(el('p', 'ยังไม่มีเวลาที่ตั้งไว้', 'margin:0;color:var(--muted)'));
+    sched.forEach(function(it, i){
+      var row = el('div', null, 'padding:10px 0;border-top:' + (i ? '1px solid var(--line)' : '0') + ';display:flex;flex-direction:column;gap:8px');
+      var top = el('div', null, 'display:flex;gap:8px;align-items:center');
+      var tm = el('input', null, 'font-size:20px;letter-spacing:0;width:auto;flex:1;padding:8px');
+      tm.type = 'time'; tm.value = ('0' + it.h).slice(-2) + ':' + ('0' + it.m).slice(-2); tm.setAttribute('aria-label', 'เวลา');
+      tm.onchange = function(){ var p = tm.value.split(':'); if (p.length === 2) { it.h = +p[0]; it.m = +p[1]; dirty = true; } };
+      var on = el('button', it.on ? 'เปิด' : 'ปิด'); on.className = it.on ? 'on' : '';
+      on.onclick = function(){ it.on = !it.on; on.textContent = it.on ? 'เปิด' : 'ปิด'; on.className = it.on ? 'on' : ''; dirty = true; };
+      var del = el('button', 'ลบ'); del.onclick = function(){ sched.splice(i, 1); dirty = true; drawSched(); };
+      top.appendChild(tm); top.appendChild(on); top.appendChild(del);
+      var days = el('div', null, 'display:flex;gap:4px;flex-wrap:wrap');
+      DAYS.forEach(function(d){
+        var b = el('button', d[1], 'min-width:40px;padding:0 6px');
+        var mark = function(){ b.className = (it.days & (1 << d[0])) ? 'on' : ''; };
+        mark(); b.onclick = function(){ it.days ^= (1 << d[0]); mark(); dirty = true; };
+        days.appendChild(b);
+      });
+      var opts = el('div', null, 'display:flex;gap:8px;flex-wrap:wrap');
+      opts.appendChild(sel(range(16, 32, 0.5, fmtT), it.temp, 'อุณหภูมิ', function(v){ it.temp = +v; }));
+      opts.appendChild(sel(range(5, 60, 5, function(v){ return v + ' นาที'; }), it.min, 'นาน', function(v){ it.min = +v; }));
+      opts.appendChild(sel([[0, 'พัดลมเดิม']].concat(range(1, 7, 1, function(v){ return 'พัดลม ' + v; })), it.fan, 'พัดลม', function(v){ it.fan = +v; }));
+      row.appendChild(top); row.appendChild(days); row.appendChild(opts);
+      box.appendChild(row);
+    });
+    $('climAdd').disabled = sched.length >= 4;
+  }
+  $('climAdd').onclick = function(){
+    if (!sched || sched.length >= 4) return;
+    sched.push({on: true, h: 7, m: 30, days: 62, temp: temp || 24, fan: 0, min: mins || 15}); dirty = true; drawSched();
+  };
+  $('climSave').onclick = function(){
+    if (!sched) return;
+    sched.forEach(function(it){ if (!it.days) it.days = 127; });
+    post('/api/climate/schedule', 'list=' + encodeURIComponent(JSON.stringify(sched))).then(function(j){
+      if (j && !j.error) { dirty = false; sched = j.schedules || []; drawSched(); $('climErr').textContent = 'บันทึกเวลาแล้ว'; }
+    });
+  };
+  document.querySelectorAll('[role=tab]').forEach(function(b){ b.addEventListener('click', function(){ setTimeout(load, 50); }); });
+  document.addEventListener('visibilitychange', load);
+  setInterval(load, 5000); setTimeout(load, 300);
+})();
+</script>
+<script>
+/* การ์ดแจ้งเตือน Telegram — แยกจากสคริปต์หลัก ใช้ token มือถือเดียวกัน (localStorage ex2token) */
+(function(){
+  var $ = function(id){ return document.getElementById(id); };
+  var card = $('tgCard'); if (!card) return;
+  var cur = null;
+  function call(method, body){
+    var h = {}, t = null;
+    try { t = localStorage.getItem('ex2token'); } catch (e) {}
+    if (t) h['X-Token'] = t;
+    if (body) h['Content-Type'] = 'application/x-www-form-urlencoded';
+    return fetch('/api/tg', {method: method, headers: h, body: body || undefined, cache: 'no-store'})
+      .then(function(r){ return r.json().then(function(j){ j._status = r.status; return j; }); });
+  }
+  function render(j){
+    if (j._status === 401) { $('tgMsg').textContent = 'มือถือนี้ยังไม่ได้จับคู่กับรถ'; return; }
+    if (j.configured === undefined) { if (j.error) $('tgMsg').textContent = 'ผิดพลาด: ' + j.error; return; }
+    cur = j;
+    $('tgBot').textContent = j.configured ? '@' + (j.bot || '?') + ' · ' + j.tokenHint : 'ยังไม่ใส่ token';
+    $('tgChat').textContent = j.paired ? j.chat : 'ยังไม่จับคู่';
+    $('tgBadge').textContent = j.paired ? '· พร้อม' : j.configured ? '· รอจับคู่ห้องคุย' : '· ยังไม่ตั้ง';
+    $('tgDetect').disabled = !j.configured; $('tgTest').disabled = !j.paired; $('tgDel').disabled = !j.configured;
+    card.querySelectorAll('[data-tg]').forEach(function(b){
+      var on = !!(j.toggles || {})[b.dataset.tg];
+      b.textContent = on ? 'เปิด' : 'ปิด'; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
+    });
+    $('tgTarget').textContent = j.target + '%';
+    var s = [];
+    s.push('ส่งล่าสุด: ' + (j.lastSent ? new Date(j.lastSent).toLocaleString('th-TH') : '–') + (j.queue ? ' · ค้างส่ง ' + j.queue : ''));
+    if (j.charge) s.push('ชาร์จ: ' + j.charge);
+    if ((j.toggles || {}).tg_remote) s.push('รับคำสั่ง: ' + j.remoteState);
+    if ((j.toggles || {}).ntf_sentry) s.push('Sentry-lite: ' + j.sentryState);
+    if (j.lastError) s.push('⚠️ ' + j.lastError);
+    $('tgStatus').textContent = s.join('\n');
+    if (j.message) $('tgMsg').textContent = j.message;
+  }
+  var ids = ['tgSave', 'tgDetect', 'tgTest', 'tgDel'];
+  function post(body, busy){
+    $('tgMsg').textContent = busy;
+    ids.forEach(function(id){ $(id).disabled = true; });
+    return call('POST', body).then(render).catch(function(){ $('tgMsg').textContent = 'ต่อจอรถไม่ได้'; })
+      .then(function(){ $('tgSave').disabled = false; if (cur) { var m = cur.message; cur.message = null; render(cur); cur.message = m; } });
+  }
+  function load(){ call('GET').then(render).catch(function(){ $('tgMsg').textContent = 'ต่อจอรถไม่ได้'; }); }
+  card.addEventListener('toggle', function(){ if (card.open) load(); });
+  $('tgSave').onclick = function(){
+    var t = $('tgToken').value.trim(); if (!t) { $('tgMsg').textContent = 'วาง token จาก @BotFather ก่อน'; return; }
+    post('token=' + encodeURIComponent(t), 'กำลังตรวจ token กับ Telegram…').then(function(){ if (cur && cur.configured && !cur.error) $('tgToken').value = ''; });
+  };
+  $('tgDetect').onclick = function(){ post('detect=1', 'กำลังตรวจหา…'); };
+  $('tgTest').onclick = function(){ post('test=1', 'กำลังส่ง…'); };
+  $('tgDel').onclick = function(){ if (confirm('ลบ bot token และห้องคุยออกจากรถ?')) post('remove=1', 'กำลังลบ…'); };
+  card.querySelectorAll('[data-tg]').forEach(function(b){
+    b.onclick = function(){
+      if (!cur) return;
+      var on = !(cur.toggles || {})[b.dataset.tg];
+      if (b.dataset.tg === 'tg_remote' && on && !confirm('เปิดให้สั่งแอร์ผ่าน Telegram? (เฉพาะห้องคุยที่จับคู่)')) return;
+      post('set=' + b.dataset.tg + '&on=' + (on ? 1 : 0), 'กำลังบันทึก…');
+    };
+  });
+  card.querySelectorAll('[data-tgt]').forEach(function(b){
+    b.onclick = function(){ if (cur) post('target=' + (cur.target + Number(b.dataset.tgt)), 'กำลังบันทึก…'); };
+  });
+})();
+</script>
+</body>
+</html>

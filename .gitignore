@@ -27,3 +27,16 @@ _install-bundle/gapps/system/
 devkit/stub/build/
 devkit/stub/out/
 _diag/
+
+# _research-clone: เก็บเฉพาะสคริปต์/รายงาน — ไม่ขึ้น GitHub: เครื่องมือ third-party, jar/ไฟล์ระบบจากรถ, dump เครื่อง, ผล build emulator (มี token)
+_research-clone/tools/
+_research-clone/framework/
+_research-clone/dumps/
+_research-clone/etc/
+_research-clone/emulator/build/
+_research-clone/emulator/out/
+_research-clone/emulator/libs/
+devkit/stub/ex2stub.dex
+# แอป iPhone: dash.html ถูกคัดลอกตอน build บน CI
+ios/build/
+ios/*.xcodeproj/

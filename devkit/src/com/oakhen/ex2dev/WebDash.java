@@ -1,0 +1,640 @@
+package com.oakhen.ex2dev;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.util.Log;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.URLDecoder;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * หน้าเว็บดูข้อมูลรถจากมือถือ (วง Wi-Fi เดียวกัน) — http://<IP จอ>:8088
+ *  - ทุกข้อมูล (ค่าสด/ทริป/CSV) และการสั่งแอร์ ต้องจับคู่ก่อน: กรอก PIN 6 หลักที่โชว์ในหน้าตั้งค่า OAKHEN → ได้ token เก็บในมือถือ
+ *  - สั่งได้เฉพาะแอร์ (เปิด/ปิด A/C, อุณหภูมิ 16–32, พัดลม 1–7) — ไม่มีคำสั่งเกี่ยวกับการขับเคลื่อน
+ *  - PIN ผิด 5 ครั้ง → ล็อกการจับคู่ 5 นาที · token ส่งทาง header X-Token (custom header → เว็บอื่นยิงข้ามโดเมนไม่ได้ เพราะเราไม่ตอบ CORS)
+ *  - ปิดสวิตช์ = ปิดพอร์ต · ค่าเริ่มต้นปิด
+ * VHAL ทุกครั้งเรียกบน Vhal.thread() (รอผลด้วย latch) · ค่าสด cache 1 วิ กันหลายแท็บยิงถี่
+ */
+final class WebDash {
+    static final String TAG = "EX2Web";
+    static final int PORT = 8088;
+    static final String K_ON = "web_dash_on", K_PIN = "web_dash_pin", K_TOKENS = "web_dash_tokens", K_LOCAL = "web_dash_local_token";
+    static final int MAX_TOKENS = 5, MAX_FAILS = 5;
+    static final long LOCK_MS = 5 * 60 * 1000;
+
+    // ค่าจากรถเพิ่มเติม (รหัสจาก docs/15-feature-plan.md · หน่วยต้องยืนยันบนรถ)
+    static final int RANGE = 0x11400308, AVG_CONS = 0x2140a6f8, PWR_DRIVE = 0x2160a6e9, PWR_BATT = 0x2160a6eb;
+
+    private static ServerSocket sServer;
+    private static ExecutorService sPool;
+    private static Context sApp;
+    private static final SecureRandom RNG = new SecureRandom();
+    private static int sFails;
+    private static long sLockUntil;
+    private static String sLiveJson;
+    private static long sLiveAt;
+
+    private WebDash() {}
+
+    static boolean enabled(Context c) { return Prefs.get(c, K_ON, false); }
+
+    /** เรียกตอนบริการเริ่ม และเมื่อสลับสวิตช์ */
+    static synchronized void apply(Context ctx) {
+        sApp = ctx.getApplicationContext();
+        if (enabled(sApp)) start(); else stop();
+    }
+
+    private static synchronized void start() {
+        if (sServer != null) return;
+        pin(sApp);   // สร้าง PIN ครั้งแรก
+        try {
+            final ServerSocket ss = new ServerSocket();
+            ss.setReuseAddress(true);
+            ss.bind(new InetSocketAddress(PORT), 16);
+            sServer = ss;
+            sPool = Executors.newFixedThreadPool(3);
+            Thread t = new Thread(new Runnable() {
+                public void run() {
+                    while (!ss.isClosed()) {
+                        try {
+                            final Socket s = ss.accept();
+                            if (!s.getLocalAddress().isLoopbackAddress() && !wifiAddr(s.getLocalAddress())) { closeQuiet(s); continue; }   // เช่น tbox0 (กล่อง telematics) → ไม่รับ · loopback = คำสั่ง ex2 ใน Termux
+                            s.setSoTimeout(8000);
+                            try {
+                                sPool.execute(new Runnable() { public void run() { handle(s); } });
+                            } catch (Throwable rejected) { closeQuiet(s); }
+                        } catch (Throwable e) {
+                            if (!ss.isClosed()) Log.w(TAG, "accept: " + e);
+                        }
+                    }
+                }
+            }, "ex2-web");
+            t.setDaemon(true);
+            t.start();
+            Log.i(TAG, "เปิดหน้าเว็บที่พอร์ต " + PORT + " · " + urls());
+        } catch (Throwable e) {
+            Log.e(TAG, "เปิดพอร์ตไม่ได้", e);
+            sServer = null;
+        }
+    }
+
+    private static synchronized void stop() {
+        if (sServer == null) return;
+        try { sServer.close(); } catch (Throwable ignored) {}
+        if (sPool != null) sPool.shutdownNow();
+        sServer = null; sPool = null;
+        Log.i(TAG, "ปิดหน้าเว็บแล้ว");
+    }
+
+    static synchronized boolean running() { return sServer != null; }
+
+    // ---------- PIN / token ----------
+
+    static String pin(Context c) {
+        SharedPreferences sp = Prefs.of(c);
+        String p = sp.getString(K_PIN, null);
+        if (p == null || p.length() != 6) {
+            p = String.format(Locale.US, "%06d", RNG.nextInt(1000000));
+            sp.edit().putString(K_PIN, p).apply();
+        }
+        return p;
+    }
+
+    /** PIN ใหม่ + ยกเลิกมือถือที่จับคู่ไว้ทั้งหมด */
+    static void resetPairing(Context c) {
+        Prefs.of(c).edit().remove(K_PIN).remove(K_TOKENS).apply();
+        pin(c);
+        synchronized (WebDash.class) { sFails = 0; sLockUntil = 0; }
+    }
+
+    static int pairedCount(Context c) { return tokens(c).size(); }
+
+    private static List<String> tokens(Context c) {
+        String s = Prefs.of(c).getString(K_TOKENS, "");
+        List<String> out = new ArrayList<String>();
+        for (String t : s.split(",")) if (t.length() == 64) out.add(t);
+        return out;
+    }
+
+    /** เก็บเฉพาะ hash ของ token (ไฟล์ prefs หลุดก็เอาไปใช้ไม่ได้) */
+    private static String sha(String s) {
+        try {
+            byte[] h = MessageDigest.getInstance("SHA-256").digest(s.getBytes("UTF-8"));
+            StringBuilder b = new StringBuilder();
+            for (byte x : h) b.append(String.format("%02x", x));
+            return b.toString();
+        } catch (Throwable e) { return ""; }
+    }
+
+    private static synchronized String pair(String given) {
+        long now = System.currentTimeMillis();
+        if (now < sLockUntil) return null;
+        String want = pin(sApp);
+        if (given == null || !MessageDigest.isEqual(given.trim().getBytes(), want.getBytes())) {
+            if (++sFails >= MAX_FAILS) { sLockUntil = now + LOCK_MS; sFails = 0; Log.w(TAG, "PIN ผิดหลายครั้ง → ล็อก 5 นาที"); }
+            return null;
+        }
+        sFails = 0;
+        byte[] r = new byte[24];
+        RNG.nextBytes(r);
+        StringBuilder tok = new StringBuilder();
+        for (byte x : r) tok.append(String.format("%02x", x));
+        List<String> list = tokens(sApp);
+        list.add(sha(tok.toString()));
+        while (list.size() > MAX_TOKENS) list.remove(0);
+        StringBuilder joined = new StringBuilder();
+        for (String t : list) { if (joined.length() > 0) joined.append(','); joined.append(t); }
+        Prefs.of(sApp).edit().putString(K_TOKENS, joined.toString()).apply();
+        Log.i(TAG, "จับคู่มือถือใหม่ (รวม " + list.size() + ")");
+        return tok.toString();
+    }
+
+    /** token สำหรับโปรแกรมในเครื่องเอง (ex2 ใน Termux) — ใช้ได้เฉพาะการเชื่อมต่อทาง 127.0.0.1 · ไม่ถูกยกเลิกตอนรีเซ็ต PIN */
+    static synchronized String localToken(Context c) {
+        String t = Prefs.of(c).getString(K_LOCAL, null);
+        if (t == null || t.length() != 48) {
+            byte[] r = new byte[24];
+            RNG.nextBytes(r);
+            StringBuilder b = new StringBuilder();
+            for (byte x : r) b.append(String.format("%02x", x));
+            t = b.toString();
+            Prefs.of(c).edit().putString(K_LOCAL, t).apply();
+        }
+        return t;
+    }
+
+    private static boolean authed(String token, boolean local) {
+        if (local && token != null && MessageDigest.isEqual(token.getBytes(), localToken(sApp).getBytes())) return true;
+        return authed(token);
+    }
+
+    private static boolean authed(String token) {
+        if (token == null || token.length() != 48) return false;
+        String h = sha(token);
+        for (String t : tokens(sApp)) if (MessageDigest.isEqual(t.getBytes(), h.getBytes())) return true;
+        return false;
+    }
+
+    // ---------- ช่องทาง BLE (BleServer) — ใช้ route เดียวกับ HTTP ----------
+
+    /** ตรวจ HMAC-SHA256(key = sha256hex(token), msg) กับ token ที่จับคู่ไว้ทุกตัว (จอเก็บแค่ hash อยู่แล้ว → token ไม่ต้องวิ่งทาง BLE) */
+    static boolean bleVerify(Context c, String msg, String macHex) {
+        if (macHex == null || macHex.length() != 64) return false;
+        if (sApp == null) sApp = c.getApplicationContext();
+        try {
+            for (String h : tokens(sApp)) {
+                javax.crypto.Mac m = javax.crypto.Mac.getInstance("HmacSHA256");
+                m.init(new javax.crypto.spec.SecretKeySpec(h.getBytes("UTF-8"), "HmacSHA256"));
+                byte[] d = m.doFinal(msg.getBytes("UTF-8"));
+                StringBuilder b = new StringBuilder();
+                for (byte x : d) b.append(String.format("%02x", x));
+                if (MessageDigest.isEqual(b.toString().getBytes(), macHex.toLowerCase(Locale.US).getBytes())) return true;
+            }
+        } catch (Throwable t) { Log.w(TAG, "bleVerify: " + t); }
+        return false;
+    }
+
+    /** เรียก route ภายใน (ไม่ผ่าน socket) → {status, body} · trusted = ผ่าน bleVerify แล้ว · ห้ามเรียกบนเธรด main/VHAL */
+    static String[] dispatch(Context c, String method, String path, String qs, String body, boolean trusted) {
+        if (sApp == null) sApp = c.getApplicationContext();
+        Req r = new Req();
+        r.method = method == null ? "GET" : method.toUpperCase(Locale.US);
+        r.path = path == null ? "/" : path;
+        r.trusted = trusted;
+        if (qs != null && !qs.isEmpty()) parseForm(qs, r.query);
+        if (body != null && !body.isEmpty()) parseForm(body, r.form);
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        try { route(r, bo); } catch (Throwable t) { Log.w(TAG, "dispatch " + path, t); return new String[]{"500", "{\"error\":\"internal\"}"}; }
+        byte[] all = bo.toByteArray();
+        int status = 500, start = 0;
+        for (int i = 0; i + 3 < all.length; i++)
+            if (all[i] == 13 && all[i + 1] == 10 && all[i + 2] == 13 && all[i + 3] == 10) { start = i + 4; break; }   // CRLF CRLF
+        try {
+            String head = new String(all, 0, Math.max(0, start), "UTF-8");
+            int eol = head.indexOf(13);
+            String[] first = (eol >= 0 ? head.substring(0, eol) : head).split(" ");
+            if (first.length > 1) status = Integer.parseInt(first[1]);
+            return new String[]{String.valueOf(status), new String(all, start, all.length - start, "UTF-8")};
+        } catch (Throwable t) { return new String[]{"500", "{\"error\":\"parse\"}"}; }
+    }
+
+    // ---------- IP สำหรับโชว์บนจอ ----------
+
+    /** รับเฉพาะ Wi-Fi (wlan0 = ต่อ Wi-Fi/hotspot มือถือ, ap/swlan = จอปล่อย hotspot เอง) — จอมี tbox0 ต่อกล่อง telematics ด้วย */
+    private static boolean wifiIface(String name) {
+        return name != null && (name.startsWith("wlan") || name.startsWith("ap") || name.startsWith("swlan") || name.startsWith("softap"));
+    }
+
+    private static boolean wifiAddr(InetAddress a) {
+        try {
+            NetworkInterface ni = NetworkInterface.getByInetAddress(a);
+            return ni != null && wifiIface(ni.getName());
+        } catch (Throwable e) { return false; }
+    }
+
+    static String urls() {
+        StringBuilder b = new StringBuilder();
+        try {
+            for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!ni.isUp() || ni.isLoopback() || !wifiIface(ni.getName())) continue;
+                for (InetAddress a : Collections.list(ni.getInetAddresses())) {
+                    if (!(a instanceof Inet4Address) || a.isLoopbackAddress()) continue;
+                    if (b.length() > 0) b.append("  ·  ");
+                    b.append("http://").append(a.getHostAddress()).append(':').append(PORT);
+                }
+            }
+        } catch (Throwable ignored) {}
+        return b.length() == 0 ? "ยังไม่ได้ต่อ Wi-Fi" : b.toString();
+    }
+
+    // ---------- HTTP ----------
+
+    private static final class Req {
+        boolean local, trusted;   // trusted = ยืนยันตัวแล้วทางอื่น (BLE: HMAC ด้วย hash ของ token)
+        String method, path; Map<String, String> query = new HashMap<String, String>(), headers = new HashMap<String, String>();
+        Map<String, String> form = new HashMap<String, String>();
+    }
+
+    private static void handle(Socket s) {
+        try {
+            InputStream in = s.getInputStream();
+            OutputStream out = s.getOutputStream();
+            Req r = parse(in);
+            if (r == null) { send(out, 400, "text/plain", "bad request".getBytes("UTF-8"), null); return; }
+            r.local = s.getInetAddress().isLoopbackAddress() && s.getLocalAddress().isLoopbackAddress();
+            route(r, out);
+        } catch (Throwable e) {
+            Log.w(TAG, "handle: " + e);
+        } finally {
+            closeQuiet(s);
+        }
+    }
+
+    /** อ่าน request แบบจำกัดขนาด: หัว ≤ 8 KB, body ≤ 8 KB */
+    private static Req parse(InputStream in) throws Exception {
+        ByteArrayOutputStream head = new ByteArrayOutputStream();
+        int c, state = 0;
+        while ((c = in.read()) != -1) {
+            head.write(c);
+            if (head.size() > 8192) return null;
+            state = (c == '\r' && (state == 0 || state == 2)) ? state + 1 : (c == '\n' && (state == 1 || state == 3)) ? state + 1 : 0;
+            if (state == 4) break;
+        }
+        if (state != 4) return null;
+        String[] lines = head.toString("UTF-8").split("\r\n");
+        String[] first = lines[0].split(" ");
+        if (first.length < 2) return null;
+        Req r = new Req();
+        r.method = first[0];
+        String target = first[1];
+        int q = target.indexOf('?');
+        r.path = q >= 0 ? target.substring(0, q) : target;
+        if (q >= 0) parseForm(target.substring(q + 1), r.query);
+        for (int i = 1; i < lines.length; i++) {
+            int k = lines[i].indexOf(':');
+            if (k > 0) r.headers.put(lines[i].substring(0, k).trim().toLowerCase(Locale.US), lines[i].substring(k + 1).trim());
+        }
+        int len = 0;
+        try { len = Integer.parseInt(r.headers.containsKey("content-length") ? r.headers.get("content-length") : "0"); } catch (Throwable ignored) {}
+        if (len < 0 || len > 8192) return null;
+        if (len > 0) {
+            byte[] body = new byte[len];
+            int got = 0;
+            while (got < len) { int n = in.read(body, got, len - got); if (n < 0) break; got += n; }
+            parseForm(new String(body, 0, got, "UTF-8"), r.form);
+        }
+        return r;
+    }
+
+    private static void parseForm(String s, Map<String, String> into) {
+        for (String kv : s.split("&")) {
+            int e = kv.indexOf('=');
+            if (e <= 0) continue;
+            try { into.put(URLDecoder.decode(kv.substring(0, e), "UTF-8"), URLDecoder.decode(kv.substring(e + 1), "UTF-8")); }
+            catch (Throwable ignored) {}
+        }
+    }
+
+    private static void route(Req r, OutputStream out) throws Exception {
+        String p = r.path;
+        if (r.method.equals("GET") && (p.equals("/") || p.equals("/index.html"))) {
+            send(out, 200, "text/html; charset=utf-8", WebDashPage.HTML.getBytes("UTF-8"), null);
+            return;
+        }
+        if (r.method.equals("POST") && p.equals("/api/pair")) {
+            long wait;
+            synchronized (WebDash.class) { wait = sLockUntil - System.currentTimeMillis(); }
+            if (wait > 0) { json(out, 429, "{\"error\":\"locked\",\"wait\":" + (wait / 1000 + 1) + "}"); return; }
+            String tok = pair(r.form.get("pin"));
+            if (tok == null) json(out, 403, "{\"error\":\"bad_pin\"}");
+            else json(out, 200, "{\"token\":\"" + tok + "\"}");
+            return;
+        }
+        // ตั้งแต่นี้ต้องจับคู่แล้ว · CSV โหลดผ่านลิงก์ จึงรับ token ทาง query ได้เฉพาะ GET /trips.csv
+        String tok = r.headers.get("x-token");
+        if (tok == null && r.method.equals("GET") && p.equals("/trips.csv")) tok = r.query.get("t");
+        if (!r.trusted && !authed(tok, r.local)) { json(out, 401, "{\"error\":\"unpaired\"}"); return; }
+
+        if (p.startsWith("/api/climate")) { int[] code = {200}; String body = ClimateApi.handle(sApp, r.method, p, r.form, code); json(out, code[0], body); return; }
+        if (r.method.equals("GET") && p.equals("/api/live")) { json(out, 200, live()); return; }
+        if (r.method.equals("GET") && p.equals("/api/trips")) { json(out, 200, trips()); return; }
+        if (r.method.equals("GET") && p.equals("/api/energy")) { json(out, 200, EnergyApi.json(sApp)); return; }
+        if (r.method.equals("GET") && p.equals("/trips.csv")) { csv(out); return; }
+        if (r.method.equals("POST") && p.equals("/api/hvac")) {
+            String err = hvac(r.form);
+            if (err != null) { json(out, 400, "{\"error\":\"" + err + "\"}"); return; }
+            synchronized (WebDash.class) { sLiveAt = 0; }
+            json(out, 200, live());
+            return;
+        }
+        if (r.method.equals("GET") && p.equals("/api/summary")) {
+            try { json(out, 200, ClaudeAgent.tripSummary(sApp)); } catch (Throwable t) { json(out, 500, "{\"error\":\"summary\"}"); }
+            return;
+        }
+        if (r.method.equals("GET") && p.equals("/api/apps")) { json(out, 200, new org.json.JSONArray(VoiceCmd.appLabels(sApp)).toString()); return; }
+        if (r.method.equals("POST") && p.equals("/api/cmd")) {
+            final VoiceParse.Cmd c;
+            try { c = VoiceCmd.cmd(String.valueOf(r.form.get("kind")), r.form.get("value")); }
+            catch (Throwable t) { json(out, 400, new org.json.JSONObject().put("error", String.valueOf(t.getMessage())).toString()); return; }
+            String res = VoiceCmd.isNav(c) ? VoiceCmd.exec(sApp, c)   // ต่อเน็ต: รันในเธรดของ request เอง
+                    : onVhal(new Job() { public String run() { return VoiceCmd.exec(sApp, c); } });
+            Log.i(TAG, "คำสั่ง " + c + (r.local ? " (ex2)" : "") + " → " + res);
+            synchronized (WebDash.class) { sLiveAt = 0; }
+            json(out, 200, new org.json.JSONObject().put("result", res == null ? "⚠️ รถไม่ตอบ" : res).toString());
+            return;
+        }
+        if (p.startsWith("/api/cc/")) {   // Claude Code บนจอรถ: มือถือเป็นแป้นพิมพ์ (tmux session cc)
+            if (r.local) { json(out, 403, "{\"error\":\"local\"}"); return; }
+            String err = null, screen = null;
+            if (r.method.equals("GET") && p.equals("/api/cc/screen")) screen = ClaudeCode.screen(sApp);
+            else if (r.method.equals("POST") && p.equals("/api/cc/send")) {
+                String t = r.form.get("text");
+                if (t == null || t.isEmpty() || t.length() > 2000) { json(out, 400, "{\"error\":\"bad_text\"}"); return; }
+                err = ClaudeCode.send(sApp, t);
+            } else if (r.method.equals("POST") && p.equals("/api/cc/key")) err = ClaudeCode.key(sApp, String.valueOf(r.form.get("key")));
+            else if (r.method.equals("POST") && p.equals("/api/cc/open")) err = ClaudeCode.openOnScreen(sApp) ? null : "เปิด Termux ไม่ได้";
+            else { json(out, 404, "{\"error\":\"not_found\"}"); return; }
+            org.json.JSONObject j = new org.json.JSONObject();
+            if (err != null) j.put("error", err);
+            if (screen != null) j.put("screen", screen);
+            json(out, err == null ? 200 : 500, j.toString());
+            return;
+        }
+        if (r.method.equals("GET") && p.equals("/api/claudecode")) { json(out, 200, ClaudeCode.info(sApp).toString()); return; }
+        if (r.method.equals("POST") && p.equals("/api/claudecode")) {
+            if (r.local) { json(out, 403, "{\"error\":\"local\"}"); return; }   // Termux ตั้ง token ให้ตัวเองไม่ได้
+            String t = r.form.get("token"), msg;
+            if ("1".equals(r.form.get("remove"))) { ClaudeCode.removeToken(sApp); msg = "ลบ token แล้ว"; }
+            else if ("1".equals(r.form.get("check"))) msg = ClaudeCode.check(sApp);
+            else {
+                // token ยาว → terminal ตัดขึ้นบรรทัดใหม่ตอนคัดลอก: ตัดช่องว่าง/ขึ้นบรรทัด/อักขระล่องหนทิ้ง
+                if (t != null) t = t.replaceAll("[\\s\\u200B-\\u200D\\uFEFF\\u00A0]+", "");
+                if (t != null && t.startsWith("CLAUDE_CODE_OAUTH_TOKEN=")) t = t.substring("CLAUDE_CODE_OAUTH_TOKEN=".length());
+                if (t != null) t = t.replaceAll("^[\"']|[\"']$", "");
+                if (t == null || !t.startsWith("sk-ant-oat") || t.length() > 600 || !t.matches("[A-Za-z0-9_-]+")) {
+                    // บอกแค่ต้นข้อความ 10 ตัว + ความยาว (ไม่ส่ง token กลับ) ให้รู้ว่าวางอะไรมา
+                    String head = t == null ? "" : t.substring(0, Math.min(10, t.length()));
+                    String bad = t == null ? "" : t.replaceAll("[A-Za-z0-9_-]", "");
+                    json(out, 400, new org.json.JSONObject().put("error", "bad_token").put("head", head).put("length", t == null ? 0 : t.length())
+                            .put("badChars", bad.length() > 5 ? bad.substring(0, 5) : bad).toString());
+                    return;
+                }
+                msg = ClaudeCode.saveToken(sApp, t, localToken(sApp));
+                Log.i(TAG, "ตั้ง Claude Code token: " + msg);
+            }
+            json(out, 200, ClaudeCode.info(sApp).put("message", msg).toString());
+            return;
+        }
+        if (r.method.equals("GET") && p.equals("/api/claude")) { json(out, 200, claudeInfo()); return; }
+        if (r.method.equals("POST") && p.equals("/api/claude")) {
+            String k = r.form.get("key");
+            if (k == null) { json(out, 400, "{\"error\":\"no_key\"}"); return; }
+            k = k.trim();
+            if (!k.isEmpty() && (!k.startsWith("sk-ant-") || k.startsWith("sk-ant-oat") || k.length() > 300 || !k.matches("[A-Za-z0-9_-]+"))) { json(out, 400, "{\"error\":\"bad_key\"}"); return; }
+            ClaudeAgent.setKey(sApp, k);
+            Log.i(TAG, k.isEmpty() ? "ลบ Claude API key" : "ตั้ง Claude API key ใหม่");
+            json(out, 200, claudeInfo());
+            return;
+        }
+        if (r.method.equals("POST") && p.equals("/api/ask")) {
+            String q = r.form.get("text");
+            if (q == null || q.trim().isEmpty() || q.length() > 500) { json(out, 400, "{\"error\":\"bad_text\"}"); return; }
+            if (!ClaudeAgent.enabled(sApp)) { json(out, 400, "{\"error\":\"no_key\"}"); return; }
+            StringBuilder b = new StringBuilder("{");
+            kv(b, "answer", ClaudeAgent.askSync(sApp, q.trim()));
+            b.setLength(b.length() - 1);
+            json(out, 200, b.append('}').toString());
+            return;
+        }
+        if (p.startsWith("/api/tg")) { String[] tg = TelegramApi.handle(sApp, r.method, p, r.form, r.local); json(out, Integer.parseInt(tg[0]), tg[1]); return; }   // แจ้งเตือน Telegram
+        json(out, 404, "{\"error\":\"not_found\"}");
+    }
+
+    private static String claudeInfo() {
+        StringBuilder b = new StringBuilder("{");
+        kv(b, "configured", ClaudeAgent.enabled(sApp));
+        kv(b, "hint", ClaudeAgent.keyHint(sApp));
+        b.append("\"usage\":").append(ClaudeAgent.usageThisMonth(sApp).toString());
+        return b.append('}').toString();
+    }
+
+    // ---------- ข้อมูลรถ ----------
+
+    private interface Job { String run(); }
+
+    /** รันบนเธรด VHAL แล้วรอผล (สูงสุด 4 วิ) */
+    private static String onVhal(final Job j) {
+        final String[] res = new String[1];
+        final CountDownLatch l = new CountDownLatch(1);
+        Vhal.thread().post(new Runnable() {
+            public void run() { try { res[0] = j.run(); } catch (Throwable t) { Log.w(TAG, "vhal job", t); } finally { l.countDown(); } }
+        });
+        try { l.await(4, TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
+        return res[0];
+    }
+
+    /** float ก่อน ไม่ได้ค่อย int (บางรหัสชนิดไม่ตรงเอกสาร) */
+    private static Double num(int prop, int... areas) {
+        Float f = Vhal.getFloat(sApp, prop, areas);
+        if (f != null) return (double) f;
+        Integer i = Vhal.getInt(sApp, prop, areas);
+        return i == null ? null : (double) i;
+    }
+
+    /** ค่าสด/ทริปเป็น JSON ให้ ClaudeAgent ใช้ (เรียกนอกเธรด VHAL เท่านั้น — live() รอผลจากเธรด VHAL) */
+    static String liveJson(Context c) { if (sApp == null) sApp = c.getApplicationContext(); return live(); }
+    static String tripsJson(Context c) { if (sApp == null) sApp = c.getApplicationContext(); return trips(); }
+
+    private static String live() {
+        synchronized (WebDash.class) {
+            if (sLiveJson != null && System.currentTimeMillis() - sLiveAt < 1000) return sLiveJson;
+        }
+        String j = onVhal(new Job() {
+            public String run() {
+                boolean car = Vhal.cpm(sApp) != null;
+                Double spd = num(TripLog.SPEED, TripLog.GLOBAL);
+                Integer gear = Vhal.getInt(sApp, TripLog.GEAR, TripLog.GLOBAL);
+                Double soc = TripLog.socPct(sApp);
+                Double odo = num(TripLog.ODO, TripLog.GLOBAL);
+                Double range = num(RANGE, TripLog.GLOBAL);
+                Double cons = num(AVG_CONS, TripLog.GLOBAL);
+                Double pDrive = num(PWR_DRIVE, TripLog.GLOBAL);
+                Double pBatt = num(PWR_BATT, TripLog.GLOBAL);
+                Boolean ac = Vhal.getBool(sApp, Vhal.HVAC_AC_ON, Vhal.HVAC_AREAS);
+                Float temp = Vhal.getFloat(sApp, Vhal.HVAC_TEMP, Vhal.TEMP_AREAS);
+                Integer fan = Vhal.getInt(sApp, Vhal.HVAC_FAN, Vhal.HVAC_AREAS);
+                StringBuilder b = new StringBuilder("{");
+                kv(b, "car", car); kv(b, "now", System.currentTimeMillis());
+                kv(b, "speed", spd == null ? null : Math.abs(spd)); kv(b, "gear", gear);
+                kv(b, "soc", soc); kv(b, "odo", odo); kv(b, "range", range); kv(b, "cons", cons);
+                kv(b, "pDrive", pDrive); kv(b, "pBatt", pBatt);
+                kv(b, "ac", ac); kv(b, "temp", temp == null ? null : (double) temp); kv(b, "fan", fan);
+                kv(b, "trip", TripLog.live());
+                b.setLength(b.length() - 1);
+                return b.append('}').toString();
+            }
+        });
+        if (j == null) return "{\"car\":false,\"error\":\"timeout\"}";
+        synchronized (WebDash.class) { sLiveJson = j; sLiveAt = System.currentTimeMillis(); }
+        return j;
+    }
+
+    private static String trips() {
+        List<Object> all = TripLog.readAll(sApp);
+        double price = TripLog.price(sApp), cap = TripLog.capacity(sApp);
+        StringBuilder b = new StringBuilder("{");
+        kv(b, "price", (double) price); kv(b, "capacity", (double) cap);
+        b.append("\"trips\":[");
+        int n = 0;
+        for (Object o : all) {
+            if (!(o instanceof TripState.Trip)) continue;
+            TripState.Trip t = (TripState.Trip) o;
+            b.append('{');
+            kv(b, "start", t.start); kv(b, "end", t.end); kv(b, "km", t.km);
+            kv(b, "socStart", t.socStart < 0 ? null : t.socStart); kv(b, "socEnd", t.socEnd < 0 ? null : t.socEnd);
+            kv(b, "maxKmh", t.maxKmh); kv(b, "avgKmh", t.avgKmh());
+            kv(b, "kwh", TripState.kwh(t, cap)); kv(b, "cost", TripState.cost(t, cap, price)); kv(b, "manualCost", t.cost >= 0);
+            b.setLength(b.length() - 1);
+            b.append("},");
+            n++;
+        }
+        if (n > 0) b.setLength(b.length() - 1);
+        b.append("],\"charges\":[");
+        n = 0;
+        for (Object o : all) {
+            if (!(o instanceof TripState.Charge)) continue;
+            TripState.Charge c = (TripState.Charge) o;
+            b.append('{'); kv(b, "at", c.at); kv(b, "from", c.from); kv(b, "to", c.to);
+            b.setLength(b.length() - 1);
+            b.append("},");
+            n++;
+        }
+        if (n > 0) b.setLength(b.length() - 1);
+        return b.append("]}").toString();
+    }
+
+    /** null = สำเร็จ · สั่งได้เฉพาะแอร์ ค่าถูกบีบให้อยู่ในช่วงที่ปลอดภัย */
+    private static String hvac(final Map<String, String> f) {
+        final Boolean ac = f.containsKey("ac") ? "1".equals(f.get("ac")) || "true".equals(f.get("ac")) : null;
+        Float temp = null; Integer fan = null;
+        try { if (f.containsKey("temp")) temp = Math.max(16f, Math.min(32f, Math.round(Float.parseFloat(f.get("temp")) * 2f) / 2f)); }
+        catch (Throwable e) { return "bad_temp"; }
+        try { if (f.containsKey("fan")) fan = Math.max(1, Math.min(7, Integer.parseInt(f.get("fan")))); }
+        catch (Throwable e) { return "bad_fan"; }
+        if (ac == null && temp == null && fan == null) return "nothing";
+        final Float t = temp; final Integer fn = fan;
+        String r = onVhal(new Job() {
+            public String run() {
+                if (Vhal.cpm(sApp) == null) return "no_car";
+                boolean ok = true;
+                if (ac != null) ok &= Vhal.setAc(sApp, ac);
+                if (t != null) ok &= Vhal.setFloat(sApp, Vhal.HVAC_TEMP, t, Vhal.TEMP_AREAS);
+                if (fn != null) ok &= Vhal.setInt(sApp, Vhal.HVAC_FAN, fn, Vhal.HVAC_AREAS);
+                Log.i(TAG, "สั่งแอร์จากเว็บ ac=" + ac + " temp=" + t + " fan=" + fn + " → " + ok);
+                return ok ? "" : "rejected";
+            }
+        });
+        if (r == null) return "timeout";
+        return r.isEmpty() ? null : r;
+    }
+
+    private static void csv(OutputStream out) throws Exception {
+        File f = TripLog.file(sApp);
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        b.write("type,start,end,km,soc_start,soc_end,max_kmh,moving_ms,cost\n".getBytes("UTF-8"));
+        if (f.exists()) {
+            FileInputStream in = new FileInputStream(f);
+            byte[] buf = new byte[8192]; int n;
+            while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+            in.close();
+        }
+        send(out, 200, "text/csv; charset=utf-8", b.toByteArray(), "attachment; filename=\"ex2-trips.csv\"");
+    }
+
+    // ---------- JSON / ส่ง ----------
+
+    private static void kv(StringBuilder b, String k, Object v) {
+        b.append('"').append(k).append("\":");
+        if (v == null) b.append("null");
+        else if (v instanceof Boolean || v instanceof Integer || v instanceof Long) b.append(v);
+        else if (v instanceof Double) {
+            double d = (Double) v;
+            b.append(Double.isNaN(d) || Double.isInfinite(d) ? "null" : String.format(Locale.US, "%.3f", d));
+        } else {
+            b.append('"');
+            for (char ch : v.toString().toCharArray()) {
+                if (ch == '"' || ch == '\\') b.append('\\').append(ch);
+                else if (ch < 0x20) b.append(String.format("\\u%04x", (int) ch));
+                else b.append(ch);
+            }
+            b.append('"');
+        }
+        b.append(',');
+    }
+
+    private static void json(OutputStream out, int code, String body) throws Exception {
+        send(out, code, "application/json; charset=utf-8", body.getBytes("UTF-8"), null);
+    }
+
+    private static void send(OutputStream out, int code, String type, byte[] body, String disposition) throws Exception {
+        String reason = code == 200 ? "OK" : code == 401 ? "Unauthorized" : code == 403 ? "Forbidden" : code == 404 ? "Not Found"
+                : code == 429 ? "Too Many Requests" : "Bad Request";
+        StringBuilder h = new StringBuilder();
+        h.append("HTTP/1.1 ").append(code).append(' ').append(reason).append("\r\n");
+        h.append("Content-Type: ").append(type).append("\r\n");
+        h.append("Content-Length: ").append(body.length).append("\r\n");
+        h.append("Cache-Control: no-store\r\n");
+        h.append("X-Content-Type-Options: nosniff\r\n");
+        h.append("X-Frame-Options: DENY\r\n");
+        h.append("Referrer-Policy: no-referrer\r\n");
+        if (disposition != null) h.append("Content-Disposition: ").append(disposition).append("\r\n");
+        h.append("Connection: close\r\n\r\n");
+        out.write(h.toString().getBytes("UTF-8"));
+        out.write(body);
+        out.flush();
+    }
+
+    private static void closeQuiet(Socket s) { try { s.close(); } catch (Throwable ignored) {} }
+}

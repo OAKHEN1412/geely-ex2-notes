@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.android.car"
+    android:sharedUserId="android.uid.system" android:versionCode="1" android:versionName="fake-1">
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <application android:label="FakeCarService (EX2 emulator)" android:persistent="true" android:directBootAware="true" android:allowBackup="false">
+        <!-- same component + action the ECarX android.car.Car binds: package com.android.car, action android.car.ICar -->
+        <service android:name="com.android.car.CarService" android:exported="true" android:singleUser="true">
+            <intent-filter><action android:name="android.car.ICar"/></intent-filter>
+        </service>
+        <!-- adb control channel: am broadcast -n com.android.car/.Ctl -a ex2.fake.SET ... -->
+        <receiver android:name="com.android.car.Ctl" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="ex2.fake.SET"/>
+                <action android:name="ex2.fake.GET"/>
+                <action android:name="ex2.fake.KEY"/>
+                <action android:name="ex2.fake.FUNC"/>
+                <action android:name="ex2.fake.RESET"/>
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

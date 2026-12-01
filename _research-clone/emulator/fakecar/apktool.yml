@@ -1,0 +1,13 @@
+version: 3.0.3
+apkFileName: FakeCarService.apk
+usesFramework:
+  ids:
+  - 1
+sdkInfo:
+  minSdkVersion: 26
+  targetSdkVersion: 28
+versionInfo:
+  versionCode: 1
+  versionName: fake-1
+doNotCompress:
+- arsc

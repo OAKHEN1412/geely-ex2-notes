@@ -25,8 +25,14 @@ JAVA="$(dirname "$JAVAC")/java.exe"
 W="$REPO/_build/harness"; rm -rf "$W"; mkdir -p "$W/build"
 
 echo ">>> [1/3] javac (ทุกไฟล์ใน com/oakhen/ex2dev/)"
-"$JAVAC" -encoding UTF-8 -source 8 -target 8 -bootclasspath "$AJ" -d "$W/build" \
-  "$SRC"/*.java 2> "$W/compile.log" || { echo "!!! javac ล้มเหลว:"; cat "$W/compile.log"; exit 1; }
+# android28.jar ไม่มี java.lang.invoke.LambdaMetafactory → คอมไพล์ stub ใส่ bootclasspath (เฉพาะตอนคอมไพล์ D8 desugar lambda ทิ้ง)
+mkdir -p "$W/stub"
+"$JAVAC" -encoding UTF-8 -source 8 -target 8 -bootclasspath "$AJ" -d "$W/stub" "$D/stubs/java/lang/invoke/LambdaMetafactory.java" 2>/dev/null
+AJ_BOOT="$(cygpath -w "$AJ" 2>/dev/null || echo "$AJ");$(cygpath -w "$W/stub" 2>/dev/null || echo "$W/stub")"   # Windows javac: รายการ path ต้องเป็นแบบ Windows คั่นด้วย ;
+mkdir -p "$W/gen"
+py "$REPO/tools/gen_webpage.py" "$D/web/dash.html" "$W/gen/WebDashPage.java"   # หน้าเว็บ WebDash ฝังเป็นสตริง
+"$JAVAC" -encoding UTF-8 -source 8 -target 8 -bootclasspath "$AJ_BOOT" -d "$W/build" \
+  "$SRC"/*.java "$W/gen"/*.java 2> "$W/compile.log" || { echo "!!! javac ล้มเหลว:"; cat "$W/compile.log"; exit 1; }
 cat "$W/compile.log" 2>/dev/null || true
 
 echo ">>> [2/3] D8 -> classes.dex (min-api 26)"

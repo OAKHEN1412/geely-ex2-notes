@@ -25,6 +25,14 @@ final class TripLog {
     static final int SPEED = 0x11600207, SPEED_DISP = 0x11600208, GEAR = 0x11400401, ODO = 0x11600204, SOC = 0x2140a6ed;
     static final int[] GLOBAL = {0};
 
+    /** แบต % จากรถ — บนรถเป็น INT32 หน่วย 0.1% (dump: 630 = 63%) · float (ถ้ามี) ใช้ตรง ๆ · เรียกบนเธรด VHAL */
+    static Double socPct(Context app) {
+        Integer i = Vhal.getInt(app, SOC, GLOBAL);
+        if (i != null && i > 0) return i / 10.0;   // 0 = ยังไม่มีค่า (getIntProperty คืน 0) ไม่ใช่แบต 0%
+        Float f = Vhal.getFloat(app, SOC, GLOBAL);
+        return f == null || f <= 0 ? null : (double) (f > 100 ? f / 10f : f);
+    }
+
     private static TripState sState;
     private static boolean sStarted;
     private static volatile String sLive = "";
@@ -61,9 +69,10 @@ final class TripLog {
             else { Integer i = Vhal.getInt(app, SPEED_DISP, GLOBAL); if (i != null) kmh = Math.abs(i) / 18.0; }
             Integer gear = Vhal.getInt(app, GEAR, GLOBAL);
             Float odo = Vhal.getFloat(app, ODO, GLOBAL);
-            Float soc = Vhal.getFloat(app, SOC, GLOBAL);
-            Double socPct = soc == null ? null : (double) (soc > 100 ? soc / 10f : soc);
+            Double socPct = socPct(app);
+            if (socPct != null) LowBattery.check(app, socPct);
             ev = sState.onSample(System.currentTimeMillis(), kmh, gear, odo == null ? null : (double) odo, socPct);
+            EnergyLog.onTick(app, kmh, odo, socPct, sState.active);   // หน้าพลังงาน: เก็บตัวอย่างละเอียด (ไม่ throw)
             sLive = sState.active
                     ? String.format(java.util.Locale.US, "กำลังเดินทาง · %.1f km · %s km/h",
                         (odo != null && sState.startOdo >= 0) ? odo - sState.startOdo : sState.distInt, kmh == null ? "?" : String.valueOf(Math.round(kmh)))
@@ -73,6 +82,7 @@ final class TripLog {
             for (Object o : ev) {
                 String line = o instanceof TripState.Trip ? ((TripState.Trip) o).csv() : ((TripState.Charge) o).csv();
                 append(app, line);
+                if (o instanceof TripState.Trip) try { Notify.onTrip(app, (TripState.Trip) o); } catch (Throwable t) { Log.w(TAG, "notify", t); }
                 Log.i(TAG, "บันทึก " + line);
             }
         }

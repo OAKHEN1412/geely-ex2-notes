@@ -26,10 +26,13 @@ final class Vhal {
     static final int REGEN_LOW = 0x20020501, REGEN_MID = 0x20020502, REGEN_HIGH = 0x20020503;
     static final int[] REGEN_AREAS = {0, 1};
     // ---- แอร์ ----
-    static final int HVAC_AC_ON = 0x15600099;
+    // ยืนยันบนรถ 30 พ.ย. ด้วย VhalProbe: 0x15600099 (ค่าจาก CentralEXAuto) ไม่มีในรายการของรถ → setBool "ผ่าน" แต่ไม่มีผล
+    // ของจริง = AOSP HVAC_AC_ON 0x15200505 (Boolean) และพัดลม 0x15400500 (1–7) ใช้ area เดียวคือ 0x75
+    // setter ของรถไม่ throw เมื่อ area ผิด → ต้องใส่ area ที่ถูกเป็นตัวแรก
+    static final int HVAC_AC_ON = 0x15200505;
     static final int HVAC_FAN = 0x15400500;
-    static final int[] HVAC_AREAS = {1, 5, 0x31, 0};
-    static final int HVAC_TEMP = 0x25401036;          // float °C · area 1 คนขับ, 4 ผู้โดยสาร
+    static final int[] HVAC_AREAS = {0x75};
+    static final int HVAC_TEMP = 0x25401036;          // float °C · area 1 คนขับ, 4 ผู้โดยสาร (ยืนยันบนรถ: ตั้ง 19→20 อ่านกลับได้ 20)
     static final int[] TEMP_AREAS = {1, 4};
     // ---- โหมดล้างรถของรถเอง (ECarX adaptapi ISceneMode ใน ConnAdaptor/ca_fix ของจอนี้) ----
     // MOVING = ล้างแบบสายพาน: รถค้างเกียร์ N ลาก/เข็นได้ → ใช้จอดซ้อนคัน · เลขรูปแบบเดียวกับโหมดขับ 0x22010100 ที่สั่งผ่าน VHAL ได้
@@ -155,6 +158,17 @@ final class Vhal {
         }
         Log.i(TAG, String.format("setFloat 0x%08x = %.1f %s", prop, value, any ? "ok" : "ไม่ผ่าน"));
         return any;
+    }
+
+    /**
+     * เปิด/ปิดแอร์ให้ได้สถานะที่ต้องการ — adaptapi ของรถแปลงเป็น "กดปุ่ม" (ส่ง 1 ทั้งเปิดและปิด = สลับ)
+     * ถ้าสั่งตรง ๆ ตอนสถานะตรงอยู่แล้วจะกลายเป็นปิด → อ่านก่อน สั่งเฉพาะตอนต้องเปลี่ยน (พบจากระบบเทส emulator 30 พ.ย.)
+     */
+    static boolean setAc(Context c, boolean on) {
+        Boolean cur = getBool(c, HVAC_AC_ON, HVAC_AREAS);
+        if (cur == null) { Log.w(TAG, "อ่านสถานะ A/C ไม่ได้ → ไม่สั่ง (คำสั่งนี้เป็นสลับ สั่งมั่วอาจกลายเป็นตรงข้าม)"); return false; }
+        if (cur == on) { Log.i(TAG, "A/C เป็น " + on + " อยู่แล้ว ไม่สั่งซ้ำ"); return true; }
+        return setBool(c, HVAC_AC_ON, on, HVAC_AREAS);
     }
 
     static boolean setBool(Context c, int prop, boolean value, int... areas) {

@@ -39,8 +39,8 @@ final class SwcWatch {
         return String.format("0x%08X", prop);
     }
 
-    static final String[] ACTIONS = {"none", "drive", "regen", "next", "prev", "play"};
-    static final String[] ACTION_LABELS = {"ไม่ทำอะไร", "สลับโหมดขับ", "สลับรีเจน", "เพลงถัดไป", "เพลงก่อนหน้า", "เล่น/หยุด"};
+    static final String[] ACTIONS = {"none", "drive", "regen", "next", "prev", "play", "voice"};
+    static final String[] ACTION_LABELS = {"ไม่ทำอะไร", "สลับโหมดขับ", "สลับรีเจน", "เพลงถัดไป", "เพลงก่อนหน้า", "เล่น/หยุด", "🎤 สั่งเสียง"};
 
     /** รหัสที่เห็นแล้ว → ค่าล่าสุด/จำนวนครั้ง (ให้หน้า OAKHEN แสดงตอนดักปุ่ม) */
     static final class Seen { int prop, last, count; long at; boolean lastLong; }
@@ -156,6 +156,7 @@ final class SwcWatch {
         else if ("next".equals(a)) media(KeyEvent.KEYCODE_MEDIA_NEXT);
         else if ("prev".equals(a)) media(KeyEvent.KEYCODE_MEDIA_PREVIOUS);
         else if ("play".equals(a)) media(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
+        else if ("voice".equals(a)) VoiceCmd.toggle(app);
     }
 
     /** อ่านค่าปัจจุบันจากรถ → ตั้งค่าถัดไปในรอบ → แจ้งบนจอ */
@@ -172,7 +173,7 @@ final class SwcWatch {
         });
     }
 
-    private static void media(int code) {
+    static void media(int code) {
         try {
             Class<?> im = Class.forName("android.hardware.input.InputManager");
             Object inst = im.getMethod("getInstance").invoke(null);
