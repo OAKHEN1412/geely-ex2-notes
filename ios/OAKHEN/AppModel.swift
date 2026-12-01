@@ -125,8 +125,27 @@ final class AppModel: ObservableObject {
         ble.setEnabled(mode != .http)
     }
 
+    private var alertTimer: Timer?
+
     func appBecameActive() {
         ble.appBecameActive()
+        AlertCenter.shared.poll()
+        AlertCenter.shared.scheduleBackground()
+        if alertTimer == nil {
+            alertTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in AlertCenter.shared.poll() }
+        }
+        // หน้าจอใหม่จากจอรถ (ผ่าน HTTP/Tailscale) → reload ให้เห็นปุ่มใหม่ทันที
+        if let base = httpBaseURL {
+            DashCache.refresh(base: base) { [weak self] changed in
+                guard changed, let self = self, let wv = self.webView, let f = DashCache.cached else { return }
+                wv.loadFileURL(f, allowingReadAccessTo: f.deletingLastPathComponent())
+            }
+        }
+    }
+
+    func appEnteredBackground() {
+        alertTimer?.invalidate(); alertTimer = nil
+        AlertCenter.shared.scheduleBackground()
     }
 
     func reloadDash() {

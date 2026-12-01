@@ -73,6 +73,7 @@ final class UsbPower {
     private static final long AUTO_MS = 5 * 60 * 1000;
     private static android.os.Handler sH;
     private static int sMiss;
+    private static Boolean sPrevCharging;   // ใช้จับจังหวะ ชาร์จ → ไม่ชาร์จ (รถตัดไฟช่อง USB ~6 นาทีหลังล็อก)
     private static boolean sWarned;   // แจ้งครั้งเดียวต่อรอบแบตต่ำ (รีเซ็ตเมื่อเริ่มชาร์จ)
 
     static boolean auto(Context c) { return Prefs.of(c).getBoolean(K_AUTO, true); }
@@ -109,13 +110,28 @@ final class UsbPower {
             return;
         }
         sMiss = 0;
-        if (m.optBoolean("charging")) { sWarned = false; return; }
+        boolean ch = m.optBoolean("charging");
+        Boolean prev = sPrevCharging; sPrevCharging = ch;
+        if (ch) { sWarned = false; return; }
+        if (prev != null && prev) {   // เพิ่งหยุดชาร์จ = รถตัดไฟ (ล็อกเกิน ~6 นาที สั่งเปิดกลับไม่ได้) → บอกว่าเหลือเวลาเท่าไร
+            int lv = m.optInt("level", -1), sc = m.optInt("scale", 4);
+            String msg = "🔋 พ็อกเก็ต Wi-Fi หยุดชาร์จ (รถตัดไฟช่อง USB)";
+            if (lv >= 0) msg += " · แบต " + lv + (sc == 4 ? "/4" : "%") + " · สั่งรถจากระยะไกลได้อีกราว " + hoursLeft(lv, sc) + " ชม. (ประมาณ)";
+            Log.i(TAG, msg);
+            try { Notify.send(app, msg); } catch (Throwable ignored) {}
+        }
         if (low(m)) {
             onVhalSet(app, true);
             String lv = m.optInt("level") + (m.optInt("scale", 4) == 4 ? "/4" : "%");
             Log.i(TAG, "auto: แบตพ็อกเก็ต Wi-Fi " + lv + " ไม่ได้ชาร์จ → เปิดไฟ USB");
-            if (!sWarned) try { sWarned = true; Notify.send(app, "🔌 พ็อกเก็ต Wi-Fi แบต " + lv + " → เปิดไฟช่อง USB ชาร์จให้แล้ว"); } catch (Throwable ignored) {}
+            if (!sWarned) try { sWarned = true; Notify.send(app, "🔌 พ็อกเก็ต Wi-Fi แบต " + lv + " → ลองสั่งเปิดไฟช่อง USB แล้ว (ถ้ารถล็อกเกิน ~6 นาที รถจะไม่จ่ายไฟ)"); } catch (Throwable ignored) {}
         }
+    }
+
+    /** ประมาณการ: MF932Q ใช้งานเต็มแบตราว 6 ชม. (≈1.5 ชม./ขีด) — ยังไม่ได้วัดจริง */
+    static String hoursLeft(int lv, int scale) {
+        double h = scale == 4 ? lv * 1.5 : lv * 6.0 / 100;
+        return h < 1 ? "<1" : String.valueOf((int) Math.round(h));
     }
 
     private static void onVhalSet(final Context app, final boolean on) {

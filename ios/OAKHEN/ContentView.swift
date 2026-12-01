@@ -30,6 +30,7 @@ struct ContentView: View {
         }
         .onChange(of: scenePhase) { phase in
             if phase == .active { model.appBecameActive() }
+            if phase == .background { model.appEnteredBackground() }
         }
     }
 }

@@ -398,6 +398,12 @@ final class WebDash {
             json(out, 200, live());
             return;
         }
+        if (r.method.equals("GET") && p.equals("/api/alerts")) {   // แอป iPhone ดึงแจ้งเตือน (ไม่มี push)
+            long since = 0;
+            try { since = Long.parseLong(String.valueOf(r.query.get("since"))); } catch (Throwable ignored) {}
+            json(out, 200, Alerts.since(sApp, since));
+            return;
+        }
         if (p.equals("/api/usb")) {   // ไฟช่อง USB (ชาร์จพ็อกเก็ต Wi-Fi) · POST on=1|0
             if (r.method.equals("POST") && r.form.get("auto") != null) {
                 UsbPower.setAuto(sApp, "1".equals(String.valueOf(r.form.get("auto"))));

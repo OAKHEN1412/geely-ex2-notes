@@ -5,6 +5,10 @@ import UIKit
 struct OAKHENApp: App {
     @StateObject private var model = AppModel()
 
+    init() {
+        AlertCenter.shared.setup()   // ต้องลงทะเบียน background task ก่อน launch เสร็จ
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView()

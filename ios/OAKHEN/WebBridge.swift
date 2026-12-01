@@ -69,7 +69,8 @@ final class WebCoordinator: NSObject, WKScriptMessageHandler, WKNavigationDelega
     }
 
     private func loadDash(into wv: WKWebView) {
-        let url = Bundle.main.url(forResource: "dash", withExtension: "html")
+        let url = DashCache.cached   // หน้าล่าสุดที่โหลดจากจอรถ (ถ้ามี)
+            ?? Bundle.main.url(forResource: "dash", withExtension: "html")
             ?? Bundle.main.url(forResource: "dash", withExtension: "html", subdirectory: "Web")
         if let url = url {
             wv.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())

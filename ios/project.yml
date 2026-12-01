@@ -43,6 +43,11 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         NSBluetoothAlwaysUsageDescription: "OAKHEN ใช้ Bluetooth เพื่อเชื่อมต่อและสั่งงานจอรถ Geely EX2 ของคุณโดยตรง ไม่ต้องใช้ Wi-Fi หรืออินเทอร์เน็ต"
         NSBluetoothPeripheralUsageDescription: "OAKHEN ใช้ Bluetooth เพื่อเชื่อมต่อกับจอรถ Geely EX2 ของคุณ"
+        # ดึงแจ้งเตือนจากรถเป็นระยะตอนปิดแอป (AlertCenter) — ไม่ต้องใช้ push/บัญชีเสียเงิน
+        UIBackgroundModes:
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - com.oakhen.ex2remote.alerts
         NSLocalNetworkUsageDescription: "OAKHEN เชื่อมต่อกับจอรถในเครือข่าย Wi-Fi เดียวกัน (หรือผ่าน Tailscale) เพื่อดูข้อมูลและสั่งงานรถ"
         # จอรถเสิร์ฟ http ธรรมดาในวง LAN — ห้ามใส่ NSAllowsLocalNetworking/NSAllowsArbitraryLoadsInWebContent
         # คู่กัน เพราะ iOS จะ "ไม่สน" NSAllowsArbitraryLoads ทันทีที่มีคีย์พวกนั้น

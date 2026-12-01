@@ -125,6 +125,7 @@ final class Notify {
         if (ctx == null || text == null || text.trim().isEmpty()) return false;
         Context app = ctx.getApplicationContext();
         if (sApp == null) sApp = app;
+        Alerts.add(app, text);   // ให้แอป iPhone ดึงไปแจ้งเตือนด้วย (ไม่ขึ้นกับ Telegram)
         if (!paired(app)) return false;
         long now = System.currentTimeMillis();
         synchronized (Notify.class) {
