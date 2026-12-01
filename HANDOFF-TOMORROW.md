@@ -191,3 +191,11 @@ signing kit: _signing-kit/ (platform.jks pass=android, uas.jar) · fpcheck.py
 
 ## 7. ไฟล์ใหม่วันนี้
 `docs/07-dev-harness.md` `docs/08-media-apps.md` `docs/10-bughunt-report.md` · `tools/build_oakhen.sh` `tools/build_claudeapp.sh` `tools/push_plugin.py`(dev, deprecated) · `devkit/src/com/oakhen/ex2dev/*` `devkit/patch_autowindow.sh` `devkit/prebuilt/{ex2dev-classes17.dex,classes9-autowindow.dex}` · `claudeapp/{AndroidManifest.xml,src/.../MainActivity.java}` · `translations/values-th-strings.xml` · `_apps/*` `_signed-apk/EX2-BY-OAKHEN.apk`
+
+## 2026-12-01 (ค่ำ, ที่รถ) — Tailscale + ไฟช่อง USB
+- Tailscale บนรถใช้ได้แล้ว: `geely-ex2` = **100.76.174.70** (v1.104.7, Termux/proot userspace, เฝ้าด้วย ts.pid) · adb ผ่าน tailnet ได้ → `bash tools/deploy_car.sh 100.76.174.70` (ทดสอบลงแอปจากระยะไกลสำเร็จ) · แอป iPhone ใช้ `http://100.76.174.70:8089`
+- พ็อกเก็ต Wi-Fi = **ZTE MF932Q** · แบตอ่านได้ไม่ต้องล็อกอิน: goform `battery_charging`, `battery_vol_percent` (= ระดับจริง 0-4 ขีด) · `battery_pers` ค้าง 4 ห้ามใช้
+- **USB_POWER 0x2140a663 ใช้ได้**: 0 → พ็อกเก็ต Wi-Fi หยุดชาร์จใน ~4 วิ, 1 → ชาร์จต่อ (ตอนรถตื่น, รวมช่วงแรกหลังล็อก) · อ่านค่ากลับไม่ได้ (ค่าค้าง) → ใช้สถานะชาร์จของพ็อกเก็ต Wi-Fi แทน
+  - ⚠️ หลังล็อกสักพัก Android หลับลึก (~22:55, tailnet/adb หลุด แต่ Wi-Fi ยังตอบ ping) → ไฟช่อง USB ถูกตัด สั่ง 1 แล้วชาร์จแค่แวบเดียว
+- ใหม่: `UsbPower.java` + `/api/usb` (on=1|0, auto=1|0) + การ์ดในหน้าเว็บ · ชาร์จอัตโนมัติทุก 5 นาที (แบต ≤2/4 และไม่ชาร์จ → เปิดไฟ USB + แจ้ง Telegram ครั้งเดียว)
+- บันทึกการตื่นของรถ: `_diag/awake-tailnet.log`

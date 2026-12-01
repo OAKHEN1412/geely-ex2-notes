@@ -57,6 +57,12 @@ final class NotifyPage {
         if (!adOn) action(bl, "เปิด Bluetooth ของ Android", accentText, v -> toast(BleServer.enableAdapter(app) ? "กำลังเปิด… เช็กว่าโทรศัพท์/CarPlay ยังต่อได้ปกติ" : "เปิดไม่ได้"));
         footer("แอป iPhone สั่งแอร์/ดูแบตได้โดยไม่ต้องมี Wi-Fi หรือเน็ต (ระยะ ~10 m) · จับคู่ด้วย PIN 6 หลักด้านบน · Bluetooth ของ Android แยกจากชิปโทรศัพท์ของรถ — เปิดครั้งแรกให้เช็กว่าโทรศัพท์/CarPlay ยังปกติ");
 
+        LinearLayout tsg = group("เข้ารถจากทุกที่ (Tailscale)");
+        value(tsg, "สถานะ", TailscaleCar.enabled(app) ? "เปิดอยู่ · แอป iPhone ใช้ http://<IP Tailscale ของรถ>:" + WebDash.PORT_REMOTE : "ปิดอยู่", TailscaleCar.enabled(app) ? GREEN : text2);
+        String tsu = TailscaleCar.lastLoginUrl();
+        if (tsu != null) value(tsg, "ลิงก์ล็อกอิน", tsu, ORANGE);
+        footer("ตั้งจากคอมผ่าน adb (ติดตั้งใน Termux) · ใช้ได้เมื่อรถมีเน็ต (Wi-Fi T-Box) และจอยังไม่ดับสนิท");
+
         LinearLayout g = group("แจ้งเตือน Telegram");
         boolean conf = Notify.configured(app), paired = Notify.paired(app);
         String bot = Notify.botName(app);

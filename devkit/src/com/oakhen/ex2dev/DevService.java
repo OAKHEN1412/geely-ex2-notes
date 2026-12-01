@@ -45,6 +45,8 @@ public class DevService extends Service {
             try { WebDash.apply(app); } catch (Throwable t) { Log.e(TAG, "WebDash", t); }
             try { Notify.start(app); } catch (Throwable t) { Log.e(TAG, "Notify", t); }   // แจ้งเตือน/คำสั่ง Telegram
             try { BleServer.boot(app); } catch (Throwable t) { Log.e(TAG, "BleServer", t); }   // แอป iPhone ทาง BLE (ค่าเริ่มปิด)
+            try { UsbPower.boot(app); } catch (Throwable t) { Log.e(TAG, "UsbPower", t); }   // ชาร์จพ็อกเก็ต Wi-Fi อัตโนมัติ (ค่าเริ่มเปิด)
+            try { TailscaleCar.boot(app); } catch (Throwable t) { Log.e(TAG, "Tailscale", t); }   // เข้ารถจากทุกที่ผ่าน tailnet (ค่าเริ่มปิด)
             ClimateKeeper.setListener(m -> Notify.send(app, "❄️ " + m));   // เหตุการณ์แอร์/โหมดจอด → มือถือ (send ไม่บล็อก)
             // ฐานข้อมูลที่ชาร์จ (อัปเดตทุก 7 วันเมื่อมีเน็ต)
             new Handler(Looper.getMainLooper()).postDelayed(() -> { try { ChargerDb.refreshIfStale(app); } catch (Throwable ignored) {} }, 120000);

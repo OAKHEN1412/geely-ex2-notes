@@ -37,6 +37,20 @@ public class VhalProbe extends BroadcastReceiver {
             Log.i(TAG, "ccsetup → " + ClaudeCode.setup(app, WebDash.localToken(app)));
             return;
         }
+        if (in.hasExtra("ts")) {        // Tailscale ใน Termux: install | on | start | login | status | off (รันนอกเธรด VHAL — รอ Termux ได้นาน)
+            final String a = in.getStringExtra("ts");
+            new Thread(() -> {
+                String r;
+                if ("install".equals(a)) r = TailscaleCar.install(app);
+                else if ("on".equals(a)) { TailscaleCar.setEnabled(app, true); r = TailscaleCar.start(app); }
+                else if ("start".equals(a)) r = TailscaleCar.start(app);
+                else if ("login".equals(a)) r = TailscaleCar.login(app);
+                else if ("off".equals(a)) { TailscaleCar.setEnabled(app, false); r = "off"; }
+                else r = TailscaleCar.status(app);
+                Log.i(TAG, "ts " + a + " → " + r);
+            }, "ex2-probe-ts").start();
+            return;
+        }
         if (in.hasExtra("ble")) {       // ble status = อ่านอย่างเดียว · ble on/off = สวิตช์ server (ไม่เปิดชิปเอง) · ble enable = เปิด Bluetooth ของ Android
             String a = in.getStringExtra("ble");
             if ("on".equals(a)) BleServer.setEnabled(app, true);

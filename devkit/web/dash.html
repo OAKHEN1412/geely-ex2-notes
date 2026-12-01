@@ -103,6 +103,14 @@ a{color:var(--clay)}
         <div class="err" id="hvacErr"></div>
       </div>
 
+      <h2>ไฟช่อง USB (ชาร์จพ็อกเก็ต Wi-Fi)</h2>
+      <div class="card">
+        <div class="row"><span>ไฟช่อง USB</span><button id="usbBtn">–</button></div>
+        <div class="row"><span>พ็อกเก็ต Wi-Fi</span><span id="mifiTxt" class="muted">–</span></div>
+        <div class="row"><span>ชาร์จอัตโนมัติ <span class="muted">(แบต ≤2/4 → เปิดไฟ USB)</span></span><button id="usbAuto">–</button></div>
+        <div class="err" id="usbErr"></div>
+      </div>
+
       <h2>แอร์ล่วงหน้า &amp; โหมดจอด</h2>
       <div class="card">
         <div class="row"><b id="climState">–</b></div>
@@ -345,6 +353,32 @@ a{color:var(--clay)}
     }).catch(function(){ $('hvacErr').textContent = 'ต่อจอรถไม่ได้'; })
       .then(function(){ busy = false; });
   }
+  var usbOn = null;
+  function usbRender(j){
+    if (j._status === 401) return unpaired();
+    if (j.error) { $('usbErr').textContent = 'สั่งไม่สำเร็จ (' + j.error + ')'; return; }
+    usbOn = j.on;
+    var b = $('usbBtn');
+    b.textContent = j.on === false ? 'ปิดอยู่' : j.on === true ? 'เปิดอยู่' : 'เปิด (ค่าเดิม)';
+    b.classList.toggle('on', j.on !== false);
+    var m = j.mifi;
+    $('mifiTxt').textContent = !m ? 'อ่านไม่ได้' : (m.charging ? '⚡ กำลังชาร์จ' : 'ไม่ได้ชาร์จ') + (m.level >= 0 ? ' · แบต ' + m.level + (m.scale === 100 ? '%' : '/4') : '');
+    usbAuto = j.auto;
+    $('usbAuto').textContent = j.auto ? 'เปิดอยู่' : 'ปิดอยู่';
+    $('usbAuto').classList.toggle('on', !!j.auto);
+  }
+  var usbAuto = null;
+  $('usbAuto').onclick = function(){
+    if (usbAuto == null) return;
+    api('POST', '/api/usb', 'auto=' + (usbAuto ? 0 : 1)).then(usbRender).catch(function(){ $('usbErr').textContent = 'ต่อจอรถไม่ได้'; });
+  };
+  function usbLoad(){ api('GET', '/api/usb').then(usbRender).catch(function(){}); }
+  $('usbBtn').onclick = function(){
+    $('usbErr').textContent = ''; $('usbBtn').textContent = '…';
+    api('POST', '/api/usb', 'on=' + (usbOn === false ? 1 : 0)).then(usbRender)
+      .catch(function(){ $('usbErr').textContent = 'ต่อจอรถไม่ได้'; });
+  };
+  usbLoad(); setInterval(function(){ if (!document.hidden && T) usbLoad(); }, 30000);
   $('acBtn').onclick = function(){ if (last && last.ac != null) hvac('ac=' + (last.ac ? 0 : 1)); };
   document.querySelectorAll('[data-temp]').forEach(function(b){
     b.onclick = function(){ if (last && last.temp != null) hvac('temp=' + (Number(last.temp) + 0.5 * Number(b.dataset.temp))); };

@@ -142,7 +142,8 @@ final class BleServer {
             if (ad == null) { sStatus = "ไม่มี Bluetooth"; return; }
             if (!ad.isEnabled()) { sStatus = "Bluetooth ของ Android ปิดอยู่"; return; }
             sAdv = ad.getBluetoothLeAdvertiser();
-            if (sAdv == null || !ad.isMultipleAdvertisementSupported()) { sStatus = "ชิปไม่รองรับการประกาศตัวแบบ BLE"; sAdv = null; return; }
+            // ได้ advertiser = ชิปประกาศตัวได้ (peripheral mode) · multiAdv=false แค่ประกาศพร้อมกันหลายชุดไม่ได้ (บนรถ EX2 เป็นแบบนี้) — เราใช้ชุดเดียวพอ
+            if (sAdv == null) { sStatus = "ชิปไม่รองรับการประกาศตัวแบบ BLE"; return; }
             sServer = bm.openGattServer(sApp, CB);
             if (sServer == null) { sStatus = "เปิด GATT server ไม่ได้"; return; }
             BluetoothGattService svc = new BluetoothGattService(SVC, BluetoothGattService.SERVICE_TYPE_PRIMARY);

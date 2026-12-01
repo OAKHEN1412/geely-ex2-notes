@@ -47,7 +47,9 @@ final class WebDash {
     // ค่าจากรถเพิ่มเติม (รหัสจาก docs/15-feature-plan.md · หน่วยต้องยืนยันบนรถ)
     static final int RANGE = 0x11400308, AVG_CONS = 0x2140a6f8, PWR_DRIVE = 0x2160a6e9, PWR_BATT = 0x2160a6eb;
 
-    private static ServerSocket sServer;
+    private static ServerSocket sServer, sRemote;
+    /** พอร์ตสำหรับ Tailscale (tailscale serve → 127.0.0.1:8089) — bind เฉพาะ loopback แต่ถือเป็น "ระยะไกล" (ไม่ได้สิทธิ์ local ของ ex2 ใน Termux) */
+    static final int PORT_REMOTE = 8089;
     private static ExecutorService sPool;
     private static Context sApp;
     private static final SecureRandom RNG = new SecureRandom();
@@ -83,7 +85,7 @@ final class WebDash {
                             if (!s.getLocalAddress().isLoopbackAddress() && !wifiAddr(s.getLocalAddress())) { closeQuiet(s); continue; }   // เช่น tbox0 (กล่อง telematics) → ไม่รับ · loopback = คำสั่ง ex2 ใน Termux
                             s.setSoTimeout(8000);
                             try {
-                                sPool.execute(new Runnable() { public void run() { handle(s); } });
+                                sPool.execute(new Runnable() { public void run() { handle(s, false); } });
                             } catch (Throwable rejected) { closeQuiet(s); }
                         } catch (Throwable e) {
                             if (!ss.isClosed()) Log.w(TAG, "accept: " + e);
@@ -94,15 +96,42 @@ final class WebDash {
             t.setDaemon(true);
             t.start();
             Log.i(TAG, "เปิดหน้าเว็บที่พอร์ต " + PORT + " · " + urls());
+            startRemote();
         } catch (Throwable e) {
             Log.e(TAG, "เปิดพอร์ตไม่ได้", e);
             sServer = null;
         }
     }
 
+    private static void startRemote() {
+        try {
+            final ServerSocket rs = new ServerSocket();
+            rs.setReuseAddress(true);
+            rs.bind(new InetSocketAddress(java.net.InetAddress.getByName("127.0.0.1"), PORT_REMOTE), 16);
+            sRemote = rs;
+            Thread t = new Thread(new Runnable() {
+                public void run() {
+                    while (!rs.isClosed()) {
+                        try {
+                            final Socket s = rs.accept();
+                            s.setSoTimeout(15000);
+                            try { sPool.execute(new Runnable() { public void run() { handle(s, true); } }); }
+                            catch (Throwable rejected) { closeQuiet(s); }
+                        } catch (Throwable e) { if (!rs.isClosed()) Log.w(TAG, "accept remote: " + e); }
+                    }
+                }
+            }, "ex2-web-remote");
+            t.setDaemon(true);
+            t.start();
+            Log.i(TAG, "พอร์ตระยะไกล (Tailscale) 127.0.0.1:" + PORT_REMOTE);
+        } catch (Throwable e) { Log.w(TAG, "เปิดพอร์ตระยะไกลไม่ได้: " + e); sRemote = null; }
+    }
+
     private static synchronized void stop() {
         if (sServer == null) return;
         try { sServer.close(); } catch (Throwable ignored) {}
+        try { if (sRemote != null) sRemote.close(); } catch (Throwable ignored) {}
+        sRemote = null;
         if (sPool != null) sPool.shutdownNow();
         sServer = null; sPool = null;
         Log.i(TAG, "ปิดหน้าเว็บแล้ว");
@@ -277,13 +306,13 @@ final class WebDash {
         Map<String, String> form = new HashMap<String, String>();
     }
 
-    private static void handle(Socket s) {
+    private static void handle(Socket s, boolean remote) {
         try {
             InputStream in = s.getInputStream();
             OutputStream out = s.getOutputStream();
             Req r = parse(in);
             if (r == null) { send(out, 400, "text/plain", "bad request".getBytes("UTF-8"), null); return; }
-            r.local = s.getInetAddress().isLoopbackAddress() && s.getLocalAddress().isLoopbackAddress();
+            r.local = !remote && s.getInetAddress().isLoopbackAddress() && s.getLocalAddress().isLoopbackAddress();
             route(r, out);
         } catch (Throwable e) {
             Log.w(TAG, "handle: " + e);
@@ -367,6 +396,20 @@ final class WebDash {
             if (err != null) { json(out, 400, "{\"error\":\"" + err + "\"}"); return; }
             synchronized (WebDash.class) { sLiveAt = 0; }
             json(out, 200, live());
+            return;
+        }
+        if (p.equals("/api/usb")) {   // ไฟช่อง USB (ชาร์จพ็อกเก็ต Wi-Fi) · POST on=1|0
+            if (r.method.equals("POST") && r.form.get("auto") != null) {
+                UsbPower.setAuto(sApp, "1".equals(String.valueOf(r.form.get("auto"))));
+            } else if (r.method.equals("POST")) {
+                Object v = r.form.get("on");
+                final boolean on = "1".equals(String.valueOf(v));
+                if (!"1".equals(String.valueOf(v)) && !"0".equals(String.valueOf(v))) { json(out, 400, "{\"error\":\"on=1|0\"}"); return; }
+                String ok = onVhal(new Job() { public String run() { return UsbPower.set(sApp, on) ? "ok" : null; } });
+                if (ok == null) { json(out, 500, "{\"error\":\"car\"}"); return; }
+                try { Thread.sleep(4000); } catch (InterruptedException ignored) {}   // ให้พ็อกเก็ต Wi-Fi อัปเดตสถานะชาร์จ
+            }
+            json(out, 200, UsbPower.status(sApp));
             return;
         }
         if (r.method.equals("GET") && p.equals("/api/summary")) {
