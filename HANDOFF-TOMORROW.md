@@ -2,6 +2,37 @@
 
 _เขียน 2026-08-21 ปลายเซสชัน · ผู้ใช้ GitHub OAKHEN1412 · ภาษาไทย_
 
+## อัปเดต 2026-12-01 — ฟีเจอร์แบบ Tesla + BLE/แอป iPhone · **ยังไม่ได้ลงรถ**
+รายละเอียดอยู่ใน: `docs/16-camera-research.md` (เหตุการณ์กล้องค้าง + กติกา) · `docs/17-tesla-features.md` (แอร์/Dog/Camp/Valet, Telegram, พลังงาน, ผล Fable review + ข้อที่ค้าง) · `docs/18-ble-protocol.md` (โปรโตคอล iPhone↔รถ) · `ios/README.md` · commits `a5b2e41` (ฝั่งรถ), `0ed0410` (แอป iPhone), `a559012` (merge งาน 30 ต.ค.)
+
+**สถานะ**
+- รถติดต่อไม่ได้ตั้งแต่ 30 พ.ย. (โน้ตบุ๊กอยู่ Auto_Cluster_5G) → **APK ล่าสุด `_signed-apk/EX2-BY-OAKHEN.apk` (build จาก a559012) ยังไม่ได้ลง** — ในรถยังเป็น build ทดสอบ 30 พ.ย. (มีโค้ดทดลอง evsengine ค้าง แต่ทำงานเฉพาะเมื่อสั่ง adb)
+- เทส emulator ผ่าน: smoke 27/27, precool/Dog (เปิดแอร์คืน, ถอด overlay < 0.3 วิเมื่อเข้า R), หน้าใหม่ไม่ crash, BLE path (HMAC/dispatch ผ่าน probe) · เทส PC: voice, voice_intent, energy, charge, sim ผ่านหมด
+- แอป iPhone build ผ่าน GitHub Actions (`.github/workflows/ios.yml`) ติดตั้งบน iPhone "oak" แล้วด้วย Impactor (Apple ID ฟรี, Auto Refresh ผ่าน Wi-Fi ทั้งโน้ตบุ๊กและ pc2 — ดู memory `iphone-oakhen-sideload`) · **ยังไม่ได้ยืนยันว่า refresh ผ่าน Wi-Fi ทำงาน** (ดู Impactor บน pc2 ว่าขึ้น "[Wi-Fi] oak" ตอนมือถืออยู่บ้าน)
+- กล้อง/dashcam: **พักไว้** (ผู้ใช้สั่ง) — แนะนำกล้องติดรถแยก + หน้าดูคลิปในแอป
+
+**ลงรถครั้งหน้า (ตามลำดับ)**
+1. ให้รถ+โน้ตบุ๊กอยู่วงเดียวกัน (Hotspot มือถือหรือ ARTTY_2.4G) → `adb connect <ip>:5555` → `install -r _signed-apk/EX2-BY-OAKHEN.apk`
+2. เช็ก: แบต % บนเว็บ/จอ ตรงหน้าปัด (SoC = INT32 ×0.1% ใช้ `TripLog.socPct()`) · แอร์ล่วงหน้าเปิด/ปิดจริง · **Dog mode แล้วเข้า R → ภาพถอยขึ้นทันที** · แอร์ทำงานตอน P ไม่ READY ได้ไหม
+3. BLE: `am broadcast -n com.geely.ex2.tools/com.oakhen.ex2dev.VhalProbe --es ble status` (อ่านอย่างเดียว) → **ถามผู้ใช้ก่อน** แล้ว `--es ble enable` → ให้ผู้ใช้เช็กโทรศัพท์/CarPlay (Bluetooth หลักเป็นชิป GOC แยก) → `--es ble on` → จับคู่ iPhone ด้วย PIN
+4. ผู้ใช้เลือก "ทำทั้งสองอย่าง": **Hotspot จากจอรถ** (มี hostapd + `wifi.tethering.interface=ap0`; แอปเป็น system app ทำปุ่มเองได้) + **Tailscale** (ไม่มีใน Termux → ใช้ linux-arm64 static binary ใต้ proot แบบ Claude Code, userspace networking) · ⚠️ ขาเข้า Tailscale จะเห็นเป็น loopback → WebDash `r.local=true` ทำให้ `/api/tg` และหน้าใส่ token โดนปฏิเสธ → ทำพอร์ตแยก bind 127.0.0.1 สำหรับ `tailscale serve` ที่ local=false
+5. เช็กว่าแอปใช้เน็ตจากซิมรถ (tbox0) ได้ไหม — ถ้าได้ Telegram/Tailscale ใช้ได้โดยไม่ต้อง Hotspot
+
+**ต้องรู้**
+- Merge งาน 30 ต.ค. (อีกเครื่อง): ปุ่มเสียงพวงมาลัย → `VoiceCmd` (ระบบที่ลองบนรถแล้ว) · `VoiceAssistant/VoiceIntent/VoiceLlm` อยู่ในโค้ดแต่ไม่ผูกปุ่ม · `SimCar` ทำงานเฉพาะเมื่อไม่มี android.car (ไม่ชน emulator rig) · `_signing-kit/tokenme-key.txt` ไม่มี = LLM สำรองปิด
+- ข้อ Fable "ควรแก้" ที่ค้าง: ดูท้าย `docs/17-tesla-features.md`
+- Build: `T=_build/toolchain; JAVAC=$T/jdk-17.0.20.1+1/bin/javac.exe R8=$T/r8.jar ANDROID_JAR=$T/android28.jar bash devkit/build_harness.sh && JAVA=$T/jdk-17.0.20.1+1/bin/java.exe bash tools/build_oakhen.sh` → emulator: `_research-clone/emulator/` `build_emu_app.sh` → `emu_setup.sh --web --reinstall` → `smoke_test.sh`
+- กับดักเครื่องมือ: `py` ผ่าน heredoc ใน Git Bash แปลง `\n`/`\r` ในสตริงเป็นอักขระจริง → แก้ Java ที่มี escape ด้วย Edit/Write · ไฟล์เก่าบางไฟล์เป็น CRLF (Vhal.java ฯลฯ) · commit ด้วย `git -c user.name=OAKHEN1412 -c user.email=<อีเมลใน memory>` (เครื่องนี้ไม่มี global identity)
+- pc2: `ssh -o HostKeyAlias=pc2 OAKHEN@100.95.47.25` · ส่ง .ps1 ด้วย scp แล้วรัน `powershell -File`
+- iloader ติดตั้งค้างบนโน้ตบุ๊ก (ลองทาง SideStore แล้วผู้ใช้เปลี่ยนใจ) — ถอนได้ถ้าผู้ใช้ไม่ใช้
+
+**Suggested skills สำหรับเซสชันถัดไป**
+- `scrutinize` หรือ `code-review` ก่อนลงรถ (โดยเฉพาะ BleServer / ClimateOverlay)
+- `diagnose` / `debug-mantra` เมื่อเจอปัญหาบนรถ
+- `tailsync` เมื่อต้องย้ายไฟล์ไป pc2 (เช่นค่า Impactor หลัง build IPA ใหม่)
+- `claude-api` ถ้าแตะ `ClaudeAgent.java` · `ui-ux-pro-max` ถ้าแก้หน้าตาแอป
+- `handoff` ตอนจบเซสชัน
+
 ## อัปเดต 2026-09-28 — แบ่งจอ + รถคันเดิม (MAC e8:8f:c4:08:dd:72) ลงใหม่หลังรีเซ็ตโรงงาน
 - รีเซ็ตโรงงาน = ล้าง /data → persist.adb.tcp.port หาย → ต้องรันแพตช์ USB ใหม่ (ไฟล์ใน /system ยังอยู่: EX2 app + ex2_backlight.rc)
 - **แบ่งจอ 2–3 แอพ** (SplitActivity/SplitScreen): freeform settings + รีบูต 1 ครั้ง · แอพที่ 2 ชอบหลุดไป stack fullscreen → enforce (setTaskWindowingMode+resizeTask) ×2 · สั่งบน worker thread (เดิม main = เฟรม 650ms) · พื้นดำ SplitBackdropActivity · ปุ่ม ◀ ต่อหน้าต่าง SplitBackButtons (setFocusedTask + inject BACK) ทดสอบบนเครื่องจำลองผ่าน
