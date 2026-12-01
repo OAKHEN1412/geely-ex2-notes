@@ -3,144 +3,282 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#1f1d1a">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f6f3ee" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1a1917" media="(prefers-color-scheme: dark)">
 <title>EX2 BY OAKHEN</title>
 <style>
-:root{--bg:#f6f3ee;--card:#fff;--ink:#1f1d1a;--muted:#6f6a62;--line:#e6e0d6;--clay:#c96442;--ok:#2f7d4f;--warn:#b5462f}
-@media (prefers-color-scheme:dark){:root{--bg:#1a1917;--card:#24221f;--ink:#f1ece4;--muted:#a39d93;--line:#34312c;--clay:#e07a55;--ok:#5bbf83;--warn:#ef7d63}}
+/* โทเคนสี — ชื่อ --bg --card --ink --muted --line --clay --ok --warn ถูกอ้างจาก JS (กราฟ/สไตล์ในบรรทัด) ห้ามเปลี่ยนชื่อ
+   --bg ตรงกับ Theme.background ในแอป iOS (#f6f3ee / #1a1917) · --clay = สีหลัก (ฟ้าไซแอน) */
+:root{color-scheme:light dark;
+  --bg:#f6f3ee;--card:#fff;--sunk:#f1ede6;--ink:#1c1b19;--muted:#5f5b54;--line:#e3ddd3;--track:#e6e1d8;
+  --clay:#0e7490;--on-clay:#fff;--tint:#e2f3f7;--ok:#15803d;--on-ok:#fff;--warn:#dc2626;
+  --term:#121417;--term-ink:#e4e4e7;--shadow:0 1px 2px rgba(28,27,25,.05);
+  --r:18px;--ease:180ms cubic-bezier(.2,.7,.3,1);--nav:68px}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#1a1917;--card:#24221f;--sunk:#2e2b27;--ink:#f3efe8;--muted:#aaa49a;--line:#38342f;--track:#3a3632;
+  --clay:#22d3ee;--on-clay:#062a31;--tint:#163238;--ok:#4ade80;--on-ok:#052e14;--warn:#f87171;
+  --term:#0e0f11;--term-ink:#e4e4e7;--shadow:none}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Thai",sans-serif;-webkit-tap-highlight-color:transparent}
-main{max-width:720px;margin:0 auto;padding:16px 16px calc(24px + env(safe-area-inset-bottom))}
-h1{font-size:18px;margin:4px 0 14px;display:flex;align-items:center;gap:8px}
-h1 .dot{width:10px;height:10px;border-radius:50%;background:var(--muted)}
-h1 .dot.on{background:var(--ok)}
-h2{font-size:14px;color:var(--muted);font-weight:600;margin:22px 0 8px;text-transform:uppercase;letter-spacing:.04em}
-.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
-.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
-@media (min-width:560px){.grid{grid-template-columns:repeat(3,1fr)}}
-.stat .k{font-size:13px;color:var(--muted)}
-.stat .v{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}
-.stat .v small{font-size:14px;font-weight:500;color:var(--muted);margin-left:3px}
-.hero{display:flex;align-items:center;gap:16px}
-.ring{--p:0;width:96px;height:96px;border-radius:50%;flex:none;display:grid;place-items:center;
-  background:conic-gradient(var(--clay) calc(var(--p)*1%),var(--line) 0)}
-.ring span{width:78px;height:78px;border-radius:50%;background:var(--card);display:grid;place-items:center;font-size:22px;font-weight:700}
-.hero .sub{color:var(--muted);font-size:14px}
-.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0}
-.row+.row{border-top:1px solid var(--line)}
-.step{display:flex;align-items:center;gap:10px}
-.step b{min-width:64px;text-align:center;font-size:20px;font-variant-numeric:tabular-nums}
-button{font:inherit;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:12px;min-height:44px;min-width:44px;padding:0 14px;cursor:pointer}
-button:active{transform:scale(.97)}
-button.primary{background:var(--clay);border-color:var(--clay);color:#fff}
-button.on{background:var(--ok);border-color:var(--ok);color:#fff}
-button:disabled{opacity:.45}
-.tabs{display:flex;gap:8px;margin:0 0 12px}
-.tabs button{flex:1}
-.tabs button[aria-selected=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
-th,td{padding:8px 4px;text-align:right;border-bottom:1px solid var(--line)}
-th:first-child,td:first-child{text-align:left}
-th{color:var(--muted);font-weight:600}
-.muted{color:var(--muted);font-size:13px}
-.err{color:var(--warn);font-size:14px;min-height:20px;margin-top:8px}
-input{font:inherit;font-size:28px;letter-spacing:.35em;text-align:center;width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
-.bars{display:flex;align-items:flex-end;gap:4px;height:120px;margin-top:8px}
-.bars div{flex:1;background:var(--clay);border-radius:4px 4px 0 0;min-height:2px;position:relative}
-.bars div span{position:absolute;bottom:-18px;left:0;right:0;text-align:center;font-size:10px;color:var(--muted)}
-.hide{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,"SF Pro Text","Segoe UI",Roboto,"Noto Sans Thai",sans-serif;-webkit-tap-highlight-color:transparent}
+main{max-width:720px;margin:0 auto;padding:max(10px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+#app{padding-bottom:calc(var(--nav) + 4px)}
+.i{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+.i.sm{width:16px;height:16px}
+h1{font-size:14px;font-weight:700;letter-spacing:.08em;margin:6px 2px 12px;display:flex;align-items:center;gap:8px;color:var(--muted)}
+h1 .i{color:var(--clay)}
+h2{font-size:13px;color:var(--muted);font-weight:600;margin:10px 4px -4px}
+p{margin:10px 0 0}
 a{color:var(--clay)}
+code{font:13px ui-monospace,Menlo,Consolas,monospace;background:var(--sunk);padding:1px 5px;border-radius:6px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px;box-shadow:var(--shadow)}
+.sec{display:flex;flex-direction:column;gap:12px}
+.ch{display:flex;align-items:center;gap:12px;margin:0 0 12px}
+.ch h2{margin:0;flex:1;min-width:0;font-size:17px;line-height:1.3;color:var(--ink);font-weight:700}
+.ch h2 small{display:block;font-size:13px;font-weight:500;color:var(--muted)}
+.ic{width:40px;height:40px;border-radius:12px;background:var(--tint);color:var(--clay);display:grid;place-items:center;flex:none}
+.muted{color:var(--muted);font-size:13px}
+.err{color:var(--warn);font-size:14px;font-weight:600;min-height:20px;margin-top:8px}
+.err:empty{min-height:0;margin:0}
+.hide{display:none!important}
+
+/* ปุ่ม */
+button,.btn{font:inherit;font-size:15px;font-weight:600;line-height:1.2;display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--line);background:var(--sunk);color:var(--ink);border-radius:12px;min-height:44px;min-width:44px;padding:0 14px;cursor:pointer;text-decoration:none;touch-action:manipulation;transition:background-color var(--ease),color var(--ease),border-color var(--ease),transform 120ms ease}
+button:active:not(:disabled){transform:scale(.97)}
+button.primary,.btn.primary{background:var(--clay);border-color:var(--clay);color:var(--on-clay)}
+button.on{background:var(--ok);border-color:var(--ok);color:var(--on-ok)}
+button:disabled{opacity:.45;cursor:default}
+@media (hover:hover){button:hover:not(:disabled):not(.on):not(.primary),.btn:hover{border-color:var(--muted)}}
+:focus-visible{outline:2px solid var(--clay);outline-offset:2px}
+.tog{min-width:104px;border-radius:999px;padding:0 16px;flex:none}
+@media (max-width:359px){.tog{min-width:84px;padding:0 12px}}
+.btn.danger{width:100%;color:var(--warn);background:none;margin-top:12px}
+
+/* แถว / ตัวปรับค่า */
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px;padding:6px 0}
+.row+.row{border-top:1px solid var(--line)}
+.row>span .muted{display:block}
+.steps{display:grid;gap:8px}
+@media (min-width:540px){.steps{grid-template-columns:1fr 1fr}}
+.stp{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 8px;background:var(--sunk);border-radius:14px;padding:6px 6px 6px 12px}
+.sl{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:14px;font-weight:600}
+.step{display:flex;align-items:center;gap:4px;margin-left:auto}
+.step button{width:48px;height:48px;padding:0;border-radius:12px;background:var(--card)}
+.step b{min-width:58px;text-align:center;font-size:21px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.cstate{display:flex;align-items:center;gap:10px;padding:12px;background:var(--sunk);border-radius:12px;margin-bottom:8px}
+.cstate .i{color:var(--clay)}
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.modes button{min-height:52px;justify-content:flex-start;text-align:left;padding:6px 12px}
+.pair2{display:flex;gap:8px;margin-top:12px}
+.pair2 button{flex:1}
+.note{display:flex;gap:8px;align-items:flex-start}
+.note .i{margin-top:2px;color:var(--warn)}
+
+/* ฮีโร่สถานะ */
+.hero-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+.hero-car{display:block;width:100%;height:auto;aspect-ratio:640/305;object-fit:cover;border-radius:16px;margin:-4px 0 14px;background:#1f2329;-webkit-mask-image:linear-gradient(#000 78%,transparent);mask-image:linear-gradient(#000 78%,transparent)}
+.dot{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:600;color:var(--muted);padding:4px 11px 4px 9px;border:1px solid var(--line);border-radius:999px}
+.dot::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--muted);transition:background-color var(--ease)}
+.dot::after{content:"ไม่เชื่อมต่อ"}
+.dot.on{color:var(--ok)}
+.dot.on::before{background:var(--ok);box-shadow:0 0 0 3px var(--tint)}
+.dot.on::after{content:"เชื่อมต่อแล้ว"}
+.age{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;text-align:right}
+.hero-main{display:flex;align-items:center;gap:18px}
+.ring{--p:0;width:clamp(96px,30vw,124px);aspect-ratio:1;border-radius:50%;flex:none;display:grid;place-items:center;
+  background:conic-gradient(var(--clay) calc(var(--p)*1%),var(--track) 0)}
+.ring span{width:calc(100% - 18px);aspect-ratio:1;border-radius:50%;background:var(--card);display:grid;place-items:center;font-size:clamp(24px,7.5vw,32px);font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.hero-txt{min-width:0}
+.kk{font-size:13px;font-weight:600;color:var(--muted)}
+.range{font-size:clamp(20px,6vw,26px);font-weight:800;line-height:1.2;margin:2px 0 4px;font-variant-numeric:tabular-nums}
+.sub{color:var(--muted);font-size:14px}
+.hs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}
+.hs .stat+.stat{border-left:1px solid var(--line);padding-left:12px}
+.stat .k{font-size:13px;color:var(--muted)}
+.stat .v{font-size:clamp(19px,5.6vw,26px);font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stat .v small{font-size:13px;font-weight:500;color:var(--muted);margin-left:3px}
+.hs .v,.mini .v{font-size:clamp(17px,5vw,22px)}
+.mini{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.mini .k{font-size:12px;line-height:1.3;min-height:2.6em}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.grid>:last-child:nth-child(odd){grid-column:1/-1}
+@media (min-width:560px){.grid{grid-template-columns:repeat(3,minmax(0,1fr))}.grid>:last-child:nth-child(odd){grid-column:auto}}
+
+/* ตาราง / กราฟ */
+table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:10px 4px;text-align:right;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--muted);font-weight:600;font-size:13px}
+.bars{display:flex;align-items:flex-end;gap:4px;height:120px;margin-top:8px}
+.bars div{flex:1;background:var(--clay);border-radius:5px 5px 0 0;min-height:2px;position:relative}
+.bars div span{position:absolute;bottom:-18px;left:0;right:0;text-align:center;font-size:10px;color:var(--muted)}
+svg[role=img]{display:block}
+
+/* ฟอร์ม */
+input,select{font:inherit;font-size:16px;width:100%;min-height:48px;padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:var(--sunk);color:var(--ink);transition:border-color var(--ease)}
+input:focus,select:focus{border-color:var(--clay)}
+input::placeholder{color:var(--muted);opacity:.8}
+form input{min-width:0}
+#ccScreen{background:var(--term)!important;color:var(--term-ink)!important}
+#ccLinks a{color:var(--on-clay)!important}
+#climSched button{border-radius:10px}
+#climSched>div>div:nth-child(2){display:grid!important;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px!important}
+#climSched>div>div:nth-child(2) button{min-width:0!important;padding:0!important}
+#climSched select{flex:1 1 120px}
+
+/* จับคู่ */
+#pair{max-width:420px;margin:7vh auto 0;text-align:center;padding:28px 20px}
+.pic{width:60px;height:60px;border-radius:18px;background:var(--tint);color:var(--clay);display:grid;place-items:center;margin:0 auto 14px}
+.pic .i{width:30px;height:30px}
+.pt{font-size:22px;color:var(--ink);margin:0 0 6px;font-weight:800}
+#pin{font-size:34px;font-weight:700;letter-spacing:.4em;text-indent:.4em;text-align:center;padding:12px;min-height:68px;margin-top:20px;font-variant-numeric:tabular-nums}
+#pair button{min-height:52px;font-size:16px}
+#pairErr{text-align:center;margin-top:12px}
+
+/* Telegram */
+#tgCard summary{list-style:none;font-weight:700;font-size:17px;cursor:pointer;min-height:44px;display:flex;align-items:center;gap:12px;border-radius:12px}
+#tgCard summary::-webkit-details-marker{display:none}
+#tgCard summary .chev{margin-left:auto;color:var(--muted);transition:transform var(--ease)}
+#tgCard[open] summary .chev{transform:rotate(180deg)}
+#tgCard ol{line-height:1.6}
+
+/* แถบแท็บล่าง */
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:10;display:flex;justify-content:center;margin:0;
+  padding:6px max(6px,env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left));
+  background:var(--card);border-top:1px solid var(--line)}
+.tabs button{flex:1 1 0;max-width:140px;min-width:0;flex-direction:column;gap:3px;min-height:56px;padding:4px 2px;border:0;background:none;color:var(--muted);font-size:12px;font-weight:600;border-radius:14px}
+.tabs button span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.tabs .i{width:56px;height:30px;padding:3px 16px;border-radius:999px;transition:background-color var(--ease)}
+.tabs button[aria-selected=true]{color:var(--clay)}
+.tabs button[aria-selected=true] .i{background:var(--tint)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-car" viewBox="0 0 24 24"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/></symbol>
+  <symbol id="i-gauge" viewBox="0 0 24 24"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></symbol>
+  <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></symbol>
+  <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></symbol>
+  <symbol id="i-bot" viewBox="0 0 24 24"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2M20 14h2M15 13v2M9 13v2"/></symbol>
+  <symbol id="i-set" viewBox="0 0 24 24"><path d="M20 7h-9M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></symbol>
+  <symbol id="i-snow" viewBox="0 0 24 24"><path d="M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7"/><path d="m9 3.5 3 2 3-2M9 20.5l3-2 3 2"/></symbol>
+  <symbol id="i-therm" viewBox="0 0 24 24"><path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/></symbol>
+  <symbol id="i-wind" viewBox="0 0 24 24"><path d="M12.8 19.6A2 2 0 1 0 14 16H2"/><path d="M17.5 8a2.5 2.5 0 1 1 2 4H2"/><path d="M9.8 4.4A2 2 0 1 1 11 8H2"/></symbol>
+  <symbol id="i-timer" viewBox="0 0 24 24"><path d="M10 2h4M12 14l3-3"/><circle cx="12" cy="14" r="8"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5M9 8V2M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+  <symbol id="i-paw" viewBox="0 0 24 24"><circle cx="11" cy="4" r="2"/><circle cx="18" cy="8" r="2"/><circle cx="20" cy="16" r="2"/><path d="M9 10a5 5 0 0 1 5 5v3.5a3.5 3.5 0 0 1-6.84 1.05Q6.52 17.48 4.46 16.84A3.5 3.5 0 0 1 5.5 10Z"/></symbol>
+  <symbol id="i-tent" viewBox="0 0 24 24"><path d="M3.5 21 14 3M20.5 21 10 3M15.5 21 12 15l-3.5 6M2 21h20"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M10.27 21a2 2 0 0 0 3.46 0"/><path d="M3.26 15.33A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.67C19.41 13.96 18 12.5 18 8A6 6 0 0 0 6 8c0 4.5-1.41 5.96-2.74 7.33"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-dl" viewBox="0 0 24 24"><path d="M12 15V3M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></symbol>
+  <symbol id="i-out" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
+  <symbol id="i-term" viewBox="0 0 24 24"><path d="m4 17 6-6-6-6M12 19h8"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3"/></symbol>
+</svg>
 <main>
-  <h1><span class="dot" id="dot"></span>EX2 BY OAKHEN</h1>
+  <h1><svg class="i"><use href="#i-car"/></svg>EX2 BY OAKHEN</h1>
 
-  <section id="pair" class="card hide">
-    <p style="margin-top:0">ใส่ PIN 6 หลักที่แสดงบนจอรถ<br><span class="muted">จอรถ → แอป EX2 BY OAKHEN → หน้าเว็บดูข้อมูลรถ</span></p>
+  <section id="pair" class="card hide" aria-labelledby="pairT">
+    <div class="pic"><svg class="i"><use href="#i-phone"/></svg></div>
+    <h2 class="pt" id="pairT">จับคู่มือถือกับรถ</h2>
+    <p style="margin:0">ใส่ PIN 6 หลักที่แสดงบนจอรถ<br><span class="muted">จอรถ → แอป EX2 BY OAKHEN → หน้าเว็บดูข้อมูลรถ</span></p>
     <form id="pairForm">
-      <input id="pin" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required aria-label="PIN">
+      <input id="pin" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required aria-label="PIN" aria-describedby="pairErr" placeholder="••••••">
       <button class="primary" style="width:100%;margin-top:12px">จับคู่มือถือนี้</button>
     </form>
-    <div class="err" id="pairErr"></div>
+    <div class="err" id="pairErr" role="alert"></div>
   </section>
 
   <div id="app" class="hide">
-    <div class="tabs" role="tablist">
-      <button role="tab" aria-selected="true" data-tab="live">สด</button>
-      <button role="tab" aria-selected="false" data-tab="trips">ทริป &amp; ค่าใช้จ่าย</button>
-      <button role="tab" aria-selected="false" data-tab="energy">พลังงาน</button>
-      <button role="tab" aria-selected="false" data-tab="ai">ผู้ช่วย</button>
-    </div>
-
-    <section id="live">
+    <section id="live" class="sec">
       <div class="card hero">
-        <div class="ring" id="ring"><span id="soc">–</span></div>
-        <div>
-          <div style="font-size:20px;font-weight:700" id="rangeTxt">ระยะวิ่งได้ – km</div>
-          <div class="sub" id="tripTxt">กำลังอ่านค่า…</div>
-          <div class="sub" id="ageTxt"></div>
+        <div class="hero-top"><span class="dot" id="dot"></span><span class="age" id="ageTxt"></span></div>
+        <img class="hero-car" alt="" aria-hidden="true" width="640" height="305" src="data:image/webp;base64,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">
+        <div class="hero-main">
+          <div class="ring" id="ring"><span id="soc">–</span></div>
+          <div class="hero-txt">
+            <div class="kk">แบตเตอรี่</div>
+            <div class="range" id="rangeTxt">ระยะวิ่งได้ – km</div>
+            <div class="sub" id="tripTxt">กำลังอ่านค่า…</div>
+          </div>
+        </div>
+        <div class="hs">
+          <div class="stat"><div class="k">เกียร์</div><div class="v" id="gear">–</div></div>
+          <div class="stat"><div class="k">ความเร็ว</div><div class="v" id="speed">–<small>km/h</small></div></div>
+          <div class="stat"><div class="k">ไมล์รวม</div><div class="v" id="odo">–<small>km</small></div></div>
         </div>
       </div>
 
-      <div class="grid" style="margin-top:10px">
-        <div class="card stat"><div class="k">ความเร็ว</div><div class="v" id="speed">–<small>km/h</small></div></div>
-        <div class="card stat"><div class="k">เกียร์</div><div class="v" id="gear">–</div></div>
-        <div class="card stat"><div class="k">ไมล์รวม</div><div class="v" id="odo">–<small>km</small></div></div>
-        <div class="card stat"><div class="k">สิ้นเปลืองเฉลี่ย*</div><div class="v" id="cons">–</div></div>
-        <div class="card stat"><div class="k">พลังงานขับเคลื่อน*</div><div class="v" id="pDrive">–</div></div>
-        <div class="card stat"><div class="k">พลังงานแบต*</div><div class="v" id="pBatt">–</div></div>
-      </div>
-      <p class="muted">* ค่าดิบจากรถ ยังไม่ได้ยืนยันหน่วย</p>
-
-      <h2>แอร์</h2>
       <div class="card">
-        <div class="row"><span>A/C</span><button id="acBtn" disabled>–</button></div>
-        <div class="row"><span>อุณหภูมิ</span>
-          <div class="step"><button data-temp="-1" aria-label="ลดอุณหภูมิ">−</button><b id="temp">–</b><button data-temp="1" aria-label="เพิ่มอุณหภูมิ">+</button></div></div>
-        <div class="row"><span>พัดลม</span>
-          <div class="step"><button data-fan="-1" aria-label="ลดพัดลม">−</button><b id="fan">–</b><button data-fan="1" aria-label="เพิ่มพัดลม">+</button></div></div>
-        <div class="err" id="hvacErr"></div>
-      </div>
-
-      <h2>ไฟช่อง USB (ชาร์จพ็อกเก็ต Wi-Fi)</h2>
-      <div class="card">
-        <div class="row"><span>ไฟช่อง USB</span><button id="usbBtn">–</button></div>
-        <div class="row"><span>พ็อกเก็ต Wi-Fi</span><span id="mifiTxt" class="muted">–</span></div>
-        <div class="row"><span>ชาร์จอัตโนมัติ <span class="muted">(แบต ≤2/4 → เปิดไฟ USB)</span></span><button id="usbAuto">–</button></div>
-        <div class="err" id="usbErr"></div>
-      </div>
-
-      <h2>แอร์ล่วงหน้า &amp; โหมดจอด</h2>
-      <div class="card">
-        <div class="row"><b id="climState">–</b></div>
-        <div class="row"><span>อุณหภูมิ</span>
-          <div class="step"><button data-ct="-1" aria-label="ลดอุณหภูมิที่จะตั้ง">−</button><b id="climTemp">–</b><button data-ct="1" aria-label="เพิ่มอุณหภูมิที่จะตั้ง">+</button></div></div>
-        <div class="row"><span>นาน (แอร์ล่วงหน้า)</span>
-          <div class="step"><button data-cm="-5" aria-label="ลดเวลา">−</button><b id="climMin">–</b><button data-cm="5" aria-label="เพิ่มเวลา">+</button></div></div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
-          <button class="primary" data-cs="precool">❄️ เปิดแอร์ล่วงหน้า</button>
-          <button id="climStop">หยุด</button>
-          <button data-cs="dog">🐶 โหมดสัตว์เลี้ยง</button>
-          <button data-cs="camp">⛺ โหมดแคมป์</button>
+        <div class="ch"><span class="ic"><svg class="i"><use href="#i-snow"/></svg></span><h2>แอร์<small>A/C</small></h2><button id="acBtn" class="tog" disabled>–</button></div>
+        <div class="steps">
+          <div class="stp"><span class="sl"><svg class="i sm"><use href="#i-therm"/></svg>อุณหภูมิ</span>
+            <div class="step"><button data-temp="-1" aria-label="ลดอุณหภูมิ"><svg class="i"><use href="#i-minus"/></svg></button><b id="temp">–</b><button data-temp="1" aria-label="เพิ่มอุณหภูมิ"><svg class="i"><use href="#i-plus"/></svg></button></div></div>
+          <div class="stp"><span class="sl"><svg class="i sm"><use href="#i-wind"/></svg>พัดลม</span>
+            <div class="step"><button data-fan="-1" aria-label="ลดพัดลม"><svg class="i"><use href="#i-minus"/></svg></button><b id="fan">–</b><button data-fan="1" aria-label="เพิ่มพัดลม"><svg class="i"><use href="#i-plus"/></svg></button></div></div>
         </div>
-        <div class="err" id="climErr"></div>
+        <div class="err" id="hvacErr" role="status"></div>
+      </div>
+
+      <div class="card">
+        <div class="ch"><span class="ic"><svg class="i"><use href="#i-plug"/></svg></span><h2>ไฟช่อง USB<small>ชาร์จพ็อกเก็ต Wi-Fi</small></h2></div>
+        <div class="row"><span>ไฟช่อง USB</span><button id="usbBtn" class="tog">–</button></div>
+        <div class="row"><span>พ็อกเก็ต Wi-Fi</span><span id="mifiTxt" class="muted" style="text-align:right">–</span></div>
+        <div class="row"><span>ชาร์จอัตโนมัติ <span class="muted">(แบต ≤2/4 → เปิดไฟ USB)</span></span><button id="usbAuto" class="tog">–</button></div>
+        <div class="err" id="usbErr" role="status"></div>
+      </div>
+
+      <div class="card">
+        <div class="ch"><span class="ic"><svg class="i"><use href="#i-timer"/></svg></span><h2>แอร์ล่วงหน้า &amp; โหมดจอด</h2></div>
+        <div class="cstate"><svg class="i"><use href="#i-info"/></svg><b id="climState">–</b></div>
+        <div class="steps">
+          <div class="stp"><span class="sl"><svg class="i sm"><use href="#i-therm"/></svg>อุณหภูมิ</span>
+            <div class="step"><button data-ct="-1" aria-label="ลดอุณหภูมิที่จะตั้ง"><svg class="i"><use href="#i-minus"/></svg></button><b id="climTemp">–</b><button data-ct="1" aria-label="เพิ่มอุณหภูมิที่จะตั้ง"><svg class="i"><use href="#i-plus"/></svg></button></div></div>
+          <div class="stp"><span class="sl"><svg class="i sm"><use href="#i-clock"/></svg>นาน</span>
+            <div class="step"><button data-cm="-5" aria-label="ลดเวลา"><svg class="i"><use href="#i-minus"/></svg></button><b id="climMin">–</b><button data-cm="5" aria-label="เพิ่มเวลา"><svg class="i"><use href="#i-plus"/></svg></button></div></div>
+        </div>
+        <div class="modes">
+          <button class="primary" data-cs="precool"><svg class="i"><use href="#i-snow"/></svg>เปิดแอร์ล่วงหน้า</button>
+          <button id="climStop"><svg class="i"><use href="#i-stop"/></svg>หยุด</button>
+          <button data-cs="dog"><svg class="i"><use href="#i-paw"/></svg>โหมดสัตว์เลี้ยง</button>
+          <button data-cs="camp"><svg class="i"><use href="#i-tent"/></svg>โหมดแคมป์</button>
+        </div>
+        <div class="err" id="climErr" role="status"></div>
         <p class="muted">โหมดสัตว์เลี้ยง/แคมป์ เปิดได้เฉพาะเกียร์ P · หยุดเองเมื่อแบตต่ำกว่า <span id="climSoc">–</span>% หรือเปลี่ยนเกียร์</p>
       </div>
 
-      <h2>ตั้งเวลาเปิดแอร์</h2>
       <div class="card">
+        <div class="ch"><span class="ic"><svg class="i"><use href="#i-clock"/></svg></span><h2>ตั้งเวลาเปิดแอร์</h2></div>
         <div id="climSched"></div>
-        <div style="display:flex;gap:8px;margin-top:8px">
-          <button id="climAdd" style="flex:1">+ เพิ่มเวลา</button>
-          <button class="primary" id="climSave" style="flex:1">บันทึก</button>
+        <div class="pair2">
+          <button id="climAdd"><svg class="i"><use href="#i-plus"/></svg>เพิ่มเวลา</button>
+          <button class="primary" id="climSave">บันทึก</button>
         </div>
         <p class="muted" id="climNext"></p>
-        <p class="muted">⚠️ ทำงานเฉพาะเมื่อจอรถเปิดอยู่ตอนถึงเวลา — ดับรถแล้วจอหลับ สั่งแอร์ไม่ได้</p>
+        <p class="muted note"><svg class="i sm"><use href="#i-alert"/></svg><span>ทำงานเฉพาะเมื่อจอรถเปิดอยู่ตอนถึงเวลา — ดับรถแล้วจอหลับ สั่งแอร์ไม่ได้</span></p>
+      </div>
+
+      <div class="card">
+        <div class="ch"><span class="ic"><svg class="i"><use href="#i-gauge"/></svg></span><h2>ค่าจากระบบรถ</h2></div>
+        <div class="mini">
+          <div class="stat"><div class="k">สิ้นเปลืองเฉลี่ย*</div><div class="v" id="cons">–</div></div>
+          <div class="stat"><div class="k">พลังงานขับเคลื่อน*</div><div class="v" id="pDrive">–</div></div>
+          <div class="stat"><div class="k">พลังงานแบต*</div><div class="v" id="pBatt">–</div></div>
+        </div>
+        <p class="muted">* ค่าดิบจากรถ ยังไม่ได้ยืนยันหน่วย</p>
       </div>
     </section>
 
-    <section id="trips" class="hide">
+    <section id="trips" class="sec hide">
       <div class="grid">
         <div class="card stat"><div class="k">เดือนนี้</div><div class="v" id="mKm">–<small>km</small></div></div>
         <div class="card stat"><div class="k">พลังงาน</div><div class="v" id="mKwh">–<small>kWh</small></div></div>
@@ -152,18 +290,18 @@ a{color:var(--clay)}
       <div class="card" style="overflow-x:auto">
         <table><thead><tr><th>เวลา</th><th>km</th><th>แบต %</th><th>kWh</th><th>฿</th></tr></thead><tbody id="tripRows"></tbody></table>
         <p class="muted" id="priceTxt"></p>
-        <a id="csv" href="#">ดาวน์โหลด CSV</a>
+        <a id="csv" href="#" class="btn" style="margin-top:12px"><svg class="i"><use href="#i-dl"/></svg>ดาวน์โหลด CSV</a>
       </div>
     </section>
 
-    <section id="energy" class="hide">
+    <section id="energy" class="sec hide">
       <div class="card">
-        <div class="muted">คาดว่าวิ่งได้ (จากการขับจริง)</div>
-        <div style="font-size:40px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--clay)" id="ePred">–</div>
+        <div class="kk">คาดว่าวิ่งได้ (จากการขับจริง)</div>
+        <div style="font-size:44px;line-height:1.15;font-weight:800;font-variant-numeric:tabular-nums;color:var(--clay);margin:4px 0" id="ePred">–</div>
         <div style="color:var(--muted)" id="eCar">–</div>
         <div class="muted" id="eNote"></div>
       </div>
-      <div class="grid" style="margin-top:10px">
+      <div class="grid">
         <div class="card stat"><div class="k">สิ้นเปลือง</div><div class="v" id="eCons">–<small>Wh/km</small></div></div>
         <div class="card stat"><div class="k">50 / 200 km ล่าสุด</div><div class="v" id="eWin">–</div></div>
         <div class="card stat"><div class="k">แอร์กินไฟ</div><div class="v" id="eAc">–</div><div class="muted" id="eAcSub"></div></div>
@@ -175,10 +313,10 @@ a{color:var(--clay)}
         <p class="muted">เส้นประ = ค่าที่ใช้คาดการณ์ · วัดจาก % แบตที่ลด × ความจุ ÷ ระยะ (ไม่นับช่วงจอด/ชาร์จ) · แอร์กินไฟเป็นค่าประมาณ</p></div>
     </section>
 
-    <section id="ai" class="hide">
+    <section id="ai" class="sec hide">
       <div class="card">
-        <div class="row"><span>Claude Code (แพ็กเกจ Pro/Max)</span><b id="ccState">–</b></div>
-        <p class="muted" style="margin:4px 0 10px">บนคอม รัน <code>claude setup-token</code> → ล็อกอิน → คัดลอก token (<code>sk-ant-oat01-…</code>) มาวางที่นี่ · ใช้สั่งรถผ่านไมค์ และเปิด <code>claude</code> ในแอป Termux บนจอได้ (auto mode)</p>
+        <div class="ch"><span class="ic"><svg class="i"><use href="#i-term"/></svg></span><h2>Claude Code<small>แพ็กเกจ Pro/Max</small></h2><b id="ccState" style="text-align:right;font-size:14px">–</b></div>
+        <p class="muted" style="margin:0 0 12px">บนคอม รัน <code>claude setup-token</code> → ล็อกอิน → คัดลอก token (<code>sk-ant-oat01-…</code>) มาวางที่นี่ · ใช้สั่งรถผ่านไมค์ และเปิด <code>claude</code> ในแอป Termux บนจอได้ (auto mode)</p>
         <input id="ccToken" type="password" autocomplete="off" placeholder="sk-ant-oat01-…" aria-label="Claude Code token" style="font-size:16px;letter-spacing:0;text-align:left">
         <div style="display:flex;gap:8px;margin-top:10px">
           <button class="primary" id="ccSave" style="flex:1">บันทึก + ทดสอบ</button>
@@ -200,17 +338,17 @@ a{color:var(--clay)}
           <button class="primary">ส่ง</button>
         </form>
         <div id="ccKeys" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">
-          <button data-k="enter">Enter</button><button data-k="esc">Esc</button><button data-k="up">↑</button><button data-k="down">↓</button>
+          <button data-k="enter">Enter</button><button data-k="esc">Esc</button><button data-k="up" aria-label="ลูกศรขึ้น">↑</button><button data-k="down" aria-label="ลูกศรลง">↓</button>
           <button data-k="tab">Tab</button><button data-k="btab">⇧Tab</button><button data-k="1">1</button><button data-k="2">2</button>
-          <button data-k="3">3</button><button data-k="bs">⌫</button><button data-k="ctrlc">Ctrl+C</button>
+          <button data-k="3">3</button><button data-k="bs" aria-label="ลบถอยหลัง">⌫</button><button data-k="ctrlc">Ctrl+C</button>
         </div>
         <p class="muted">⇧Tab = สลับโหมด (auto / plan / …) · ตัวเลข = เลือกตัวเลือกในเมนู · Ctrl+C = หยุด</p>
       </div>
 
       <h2>หรือ API key (จ่ายตามการใช้)</h2>
       <div class="card">
-        <div class="row"><span>Claude</span><b id="aiState">–</b></div>
-        <p class="muted" style="margin:4px 0 10px">กดไมค์แล้วพูดประโยคยาว/หลายคำสั่ง → ส่งให้ Claude Haiku 5.5 (เรื่องยากส่งต่อ Claude Opus 5.5) · คำสั้นที่รู้จักทำทันทีไม่ผ่าน Claude</p>
+        <div class="ch"><span class="ic"><svg class="i"><use href="#i-key"/></svg></span><h2>Claude API</h2><b id="aiState" style="text-align:right;font-size:14px">–</b></div>
+        <p class="muted" style="margin:0 0 12px">กดไมค์แล้วพูดประโยคยาว/หลายคำสั่ง → ส่งให้ Claude Haiku 5.5 (เรื่องยากส่งต่อ Claude Opus 5.5) · คำสั้นที่รู้จักทำทันทีไม่ผ่าน Claude</p>
         <input id="aiKey" type="password" autocomplete="off" placeholder="sk-ant-…" aria-label="Claude API key" style="font-size:16px;letter-spacing:0;text-align:left">
         <div style="display:flex;gap:8px;margin-top:10px">
           <button class="primary" id="aiSave" style="flex:1">บันทึก key</button>
@@ -231,35 +369,48 @@ a{color:var(--clay)}
       <div class="card"><div id="aiUsage" class="muted">–</div></div>
     </section>
 
-    <!-- แจ้งเตือน Telegram (TelegramApi.java · สคริปต์แยกท้ายไฟล์) -->
-    <details id="tgCard" class="card" style="margin-top:22px">
-      <summary style="font-weight:700;cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px">🔔 แจ้งเตือน Telegram <span id="tgBadge" class="muted" style="font-weight:400"></span></summary>
-      <ol class="muted" style="padding-left:20px;margin:8px 0 12px">
-        <li>ใน Telegram คุยกับ <a href="https://t.me/BotFather" target="_blank" rel="noopener">@BotFather</a> → ส่ง <code>/newbot</code> → ตั้งชื่อบอท → คัดลอก token</li>
-        <li>วาง token ด้านล่าง แล้วกด “บันทึก” (รถตรวจกับ Telegram ให้)</li>
-        <li>กด “ตรวจหา chat” → จะได้รหัส 6 หลัก → เปิดแชตกับบอทของคุณ พิมพ์ <code>/start รหัส</code> → กด “ตรวจหา chat” อีกครั้ง — ดูชื่อให้ตรงกับบัญชีคุณ</li>
-      </ol>
-      <div class="row"><span>บอท</span><b id="tgBot" style="text-align:right">–</b></div>
-      <div class="row"><span>ห้องคุย</span><b id="tgChat" style="text-align:right">–</b></div>
-      <input id="tgToken" type="password" autocomplete="off" placeholder="123456789:AA…" aria-label="Telegram bot token" style="font-size:16px;letter-spacing:0;text-align:left;margin-top:8px">
-      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">
-        <button class="primary" id="tgSave" style="flex:1">บันทึก</button>
-        <button id="tgDetect">ตรวจหา chat</button>
-        <button id="tgTest">ส่งข้อความทดสอบ</button>
-        <button id="tgDel">ลบ</button>
-      </div>
-      <p id="tgMsg" class="muted" style="white-space:pre-wrap;min-height:20px"></p>
-      <div class="row"><span>ชาร์จเสร็จ / ถึงเป้า <span class="muted">(ประเมินจากแบตที่เพิ่ม)</span></span><button data-tg="ntf_charge">–</button></div>
-      <div class="row"><span>เป้าชาร์จ</span><div class="step"><button data-tgt="-5" aria-label="ลดเป้าชาร์จ">−</button><b id="tgTarget">–</b><button data-tgt="5" aria-label="เพิ่มเป้าชาร์จ">+</button></div></div>
-      <div class="row"><span>แบตต่ำ</span><button data-tg="ntf_lowbat">–</button></div>
-      <div class="row"><span>สรุปเมื่อจบทริป</span><button data-tg="ntf_trip">–</button></div>
-      <div class="row"><span>Sentry-lite ประตู/ล็อก <span class="muted">(ทดลอง · ยังไม่ยืนยันบนรถ)</span></span><button data-tg="ntf_sentry">–</button></div>
-      <div class="row"><span>สั่งรถผ่าน Telegram <span class="muted">(/status /ac /temp /fan /charger)</span></span><button data-tg="tg_remote">–</button></div>
-      <p id="tgStatus" class="muted" style="white-space:pre-wrap"></p>
-      <p class="muted">token และห้องคุยเก็บในจอรถเท่านั้น หน้านี้เห็นแค่แบบปิดบัง · คำสั่งรับเฉพาะห้องคุยที่จับคู่ และสั่งได้เฉพาะแอร์</p>
-    </details>
+    <section id="settings" class="sec hide">
+      <!-- แจ้งเตือน Telegram (TelegramApi.java · สคริปต์แยกท้ายไฟล์) -->
+      <details id="tgCard" class="card">
+        <summary><span class="ic"><svg class="i"><use href="#i-bell"/></svg></span><span>แจ้งเตือน Telegram <span id="tgBadge" class="muted" style="font-weight:400"></span></span><svg class="i chev"><use href="#i-chev"/></svg></summary>
+        <ol class="muted" style="padding-left:20px;margin:12px 0">
+          <li>ใน Telegram คุยกับ <a href="https://t.me/BotFather" target="_blank" rel="noopener">@BotFather</a> → ส่ง <code>/newbot</code> → ตั้งชื่อบอท → คัดลอก token</li>
+          <li>วาง token ด้านล่าง แล้วกด “บันทึก” (รถตรวจกับ Telegram ให้)</li>
+          <li>กด “ตรวจหา chat” → จะได้รหัส 6 หลัก → เปิดแชตกับบอทของคุณ พิมพ์ <code>/start รหัส</code> → กด “ตรวจหา chat” อีกครั้ง — ดูชื่อให้ตรงกับบัญชีคุณ</li>
+        </ol>
+        <div class="row"><span>บอท</span><b id="tgBot" style="text-align:right">–</b></div>
+        <div class="row"><span>ห้องคุย</span><b id="tgChat" style="text-align:right">–</b></div>
+        <input id="tgToken" type="password" autocomplete="off" placeholder="123456789:AA…" aria-label="Telegram bot token" style="font-size:16px;letter-spacing:0;text-align:left;margin-top:8px">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">
+          <button class="primary" id="tgSave" style="flex:1">บันทึก</button>
+          <button id="tgDetect">ตรวจหา chat</button>
+          <button id="tgTest">ส่งข้อความทดสอบ</button>
+          <button id="tgDel">ลบ</button>
+        </div>
+        <p id="tgMsg" class="muted" style="white-space:pre-wrap;min-height:20px"></p>
+        <div class="row"><span>ชาร์จเสร็จ / ถึงเป้า <span class="muted">(ประเมินจากแบตที่เพิ่ม)</span></span><button data-tg="ntf_charge" class="tog">–</button></div>
+        <div class="row"><span>เป้าชาร์จ</span><div class="step"><button data-tgt="-5" aria-label="ลดเป้าชาร์จ"><svg class="i"><use href="#i-minus"/></svg></button><b id="tgTarget">–</b><button data-tgt="5" aria-label="เพิ่มเป้าชาร์จ"><svg class="i"><use href="#i-plus"/></svg></button></div></div>
+        <div class="row"><span>แบตต่ำ</span><button data-tg="ntf_lowbat" class="tog">–</button></div>
+        <div class="row"><span>สรุปเมื่อจบทริป</span><button data-tg="ntf_trip" class="tog">–</button></div>
+        <div class="row"><span>Sentry-lite ประตู/ล็อก <span class="muted">(ทดลอง · ยังไม่ยืนยันบนรถ)</span></span><button data-tg="ntf_sentry" class="tog">–</button></div>
+        <div class="row"><span>สั่งรถผ่าน Telegram <span class="muted">(/status /ac /temp /fan /charger)</span></span><button data-tg="tg_remote" class="tog">–</button></div>
+        <p id="tgStatus" class="muted" style="white-space:pre-wrap"></p>
+        <p class="muted">token และห้องคุยเก็บในจอรถเท่านั้น หน้านี้เห็นแค่แบบปิดบัง · คำสั่งรับเฉพาะห้องคุยที่จับคู่ และสั่งได้เฉพาะแอร์</p>
+      </details>
 
-    <p class="muted" style="margin-top:24px">ดูได้เฉพาะตอนจอรถเปิดและอยู่ Wi-Fi วงเดียวกัน · <a href="#" id="unpair">เลิกจับคู่มือถือนี้</a></p>
+      <div class="card">
+        <div class="ch"><span class="ic"><svg class="i"><use href="#i-phone"/></svg></span><h2>มือถือเครื่องนี้<small>ดูได้เฉพาะตอนจอรถเปิดและอยู่ Wi-Fi วงเดียวกัน</small></h2></div>
+        <a href="#" id="unpair" class="btn danger"><svg class="i"><use href="#i-out"/></svg>เลิกจับคู่มือถือนี้</a>
+      </div>
+    </section>
+
+    <nav class="tabs" role="tablist" aria-label="เมนูหลัก">
+      <button role="tab" aria-selected="true" data-tab="live"><svg class="i"><use href="#i-gauge"/></svg><span>รถ</span></button>
+      <button role="tab" aria-selected="false" data-tab="trips"><svg class="i"><use href="#i-route"/></svg><span>ทริป</span></button>
+      <button role="tab" aria-selected="false" data-tab="energy"><svg class="i"><use href="#i-zap"/></svg><span>พลังงาน</span></button>
+      <button role="tab" aria-selected="false" data-tab="ai"><svg class="i"><use href="#i-bot"/></svg><span>ผู้ช่วย</span></button>
+      <button role="tab" aria-selected="false" data-tab="settings"><svg class="i"><use href="#i-set"/></svg><span>ตั้งค่า</span></button>
+    </nav>
   </div>
 </main>
 <script>
@@ -778,6 +929,20 @@ a{color:var(--clay)}
   });
   card.querySelectorAll('[data-tgt]').forEach(function(b){
     b.onclick = function(){ if (cur) post('target=' + (cur.target + Number(b.dataset.tgt)), 'กำลังบันทึก…'); };
+  });
+})();
+</script>
+<script>
+/* แถบแท็บล่าง — เฉพาะการแสดงผล: แท็บ "ตั้งค่า" (#settings) ที่สคริปต์หลักไม่รู้จัก + เลื่อนขึ้นบนสุดเมื่อเปลี่ยนแท็บ */
+(function(){
+  var set = document.getElementById('settings'), tg = document.getElementById('tgCard');
+  document.querySelectorAll('[role=tab]').forEach(function(b){
+    b.addEventListener('click', function(){
+      var on = b.dataset.tab === 'settings';
+      set.classList.toggle('hide', !on);
+      if (on && tg && !tg.open) tg.open = true;
+      try { window.scrollTo(0, 0); } catch (e) {}
+    });
   });
 })();
 </script>
