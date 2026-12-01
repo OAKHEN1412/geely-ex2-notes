@@ -1,0 +1,88 @@
+name: iOS app (unsigned IPA)
+
+# สร้าง OAKHEN-unsigned.ipa สำหรับเซ็น + ติดตั้งเองด้วย Sideloadly (Apple ID ฟรี) — ดู ios/README.md
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "ios/**"
+      - "devkit/web/dash.html"
+      - ".github/workflows/ios.yml"
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode version
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Bundle dash.html (WebDash UI)
+        run: |
+          mkdir -p ios/OAKHEN/Web
+          cp devkit/web/dash.html ios/OAKHEN/Web/dash.html
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Build (no code signing)
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project OAKHEN.xcodeproj \
+            -scheme OAKHEN \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee build.log | tail -200 || {
+              echo "::group::xcodebuild errors"
+              grep -nE "error:|fatal error|BUILD FAILED|\*\* .* FAILED \*\*" build.log | head -150 || true
+              echo "::endgroup::"
+              exit 1
+            }
+
+      - name: Package IPA
+        run: |
+          APP="ios/build/Build/Products/Release-iphoneos/OAKHEN.app"
+          test -d "$APP" || { echo "ไม่พบ $APP"; exit 1; }
+          test -f "$APP/dash.html" || test -f "$APP/Web/dash.html" || { echo "dash.html ไม่อยู่ใน bundle"; ls -la "$APP"; exit 1; }
+          plutil -p "$APP/Info.plist" | grep -E "CFBundleIdentifier|CFBundleDisplayName|MinimumOSVersion|NSBluetoothAlwaysUsageDescription"
+          rm -rf Payload OAKHEN-unsigned.ipa
+          mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qry OAKHEN-unsigned.ipa Payload
+          ls -lh OAKHEN-unsigned.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: OAKHEN-unsigned-ipa
+          path: OAKHEN-unsigned.ipa
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload build log (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: ios/build.log
+          retention-days: 7
+          if-no-files-found: ignore

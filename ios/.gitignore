@@ -1,0 +1,8 @@
+# สร้างตอน build (xcodegen / CI) — ไม่ commit
+OAKHEN.xcodeproj/
+Support/Info.plist
+OAKHEN/Web/
+build/
+Payload/
+*.ipa
+build.log

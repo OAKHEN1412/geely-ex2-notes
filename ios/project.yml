@@ -1,0 +1,80 @@
+# XcodeGen spec — สร้าง OAKHEN.xcodeproj ด้วย `xcodegen generate` (CI ทำให้เองใน .github/workflows/ios.yml)
+# แอปไม่ใช้ entitlement ใด ๆ → เซ็นด้วย Apple ID ฟรีผ่าน Sideloadly ได้
+name: OAKHEN
+options:
+  bundleIdPrefix: com.oakhen
+  developmentLanguage: th
+  deploymentTarget:
+    iOS: "15.0"
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+
+targets:
+  OAKHEN:
+    type: application
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      # Swift + Assets.xcassets + Web/dash.html (CI คัดลอกมาจาก devkit/web/dash.html ก่อน generate)
+      - path: OAKHEN
+    info:
+      path: Support/Info.plist
+      properties:
+        CFBundleDevelopmentRegion: th
+        CFBundleDisplayName: OAKHEN
+        CFBundleName: "$(PRODUCT_NAME)"
+        CFBundleExecutable: "$(EXECUTABLE_NAME)"
+        CFBundleIdentifier: "$(PRODUCT_BUNDLE_IDENTIFIER)"
+        CFBundleInfoDictionaryVersion: "6.0"
+        CFBundlePackageType: APPL
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        LSRequiresIPhoneOS: true
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSBluetoothAlwaysUsageDescription: "OAKHEN ใช้ Bluetooth เพื่อเชื่อมต่อและสั่งงานจอรถ Geely EX2 ของคุณโดยตรง ไม่ต้องใช้ Wi-Fi หรืออินเทอร์เน็ต"
+        NSBluetoothPeripheralUsageDescription: "OAKHEN ใช้ Bluetooth เพื่อเชื่อมต่อกับจอรถ Geely EX2 ของคุณ"
+        NSLocalNetworkUsageDescription: "OAKHEN เชื่อมต่อกับจอรถในเครือข่าย Wi-Fi เดียวกัน (หรือผ่าน Tailscale) เพื่อดูข้อมูลและสั่งงานรถ"
+        # จอรถเสิร์ฟ http ธรรมดาในวง LAN — ห้ามใส่ NSAllowsLocalNetworking/NSAllowsArbitraryLoadsInWebContent
+        # คู่กัน เพราะ iOS จะ "ไม่สน" NSAllowsArbitraryLoads ทันทีที่มีคีย์พวกนั้น
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+    settings:
+      base:
+        PRODUCT_NAME: OAKHEN
+        PRODUCT_BUNDLE_IDENTIFIER: com.oakhen.ex2remote
+        INFOPLIST_FILE: Support/Info.plist
+        GENERATE_INFOPLIST_FILE: "NO"
+        TARGETED_DEVICE_FAMILY: "1"
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks"
+        ENABLE_BITCODE: "NO"
+        ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+        SUPPORTS_MACCATALYST: "NO"
+        # ไม่เซ็นตอน build — Sideloadly เซ็นด้วย Apple ID ของผู้ใช้เอง
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGN_IDENTITY: ""
+        DEVELOPMENT_TEAM: ""
+
+schemes:
+  OAKHEN:
+    build:
+      targets:
+        OAKHEN: all
+    run:
+      config: Debug
+    archive:
+      config: Release
