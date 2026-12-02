@@ -6,7 +6,7 @@
   py tools/avm.py clips                                                       # รายการคลิปบนรถ
   py tools/avm.py pull  [-d clips/]                                           # โหลดคลิปทั้งหมดที่ยังไม่มี
   py tools/avm.py crop  clip.mp4 [--view front|top|cam] [-o out.mp4]          # ตัดแถบบน/เลือกมุม (ffmpeg)
-  py tools/avm.py view  front|rear|3d|2d|rotl|rotr                            # สลับกล้องบนจอรถ (ท่านิ้วให้ evsapp)
+  py tools/avm.py view  front|rear|3d|2d|rotl|rotr|close                         # สลับกล้องบนจอรถ (ท่านิ้วให้ evsapp)
 
 ค่าเริ่มต้นต่อผ่าน adb (tailnet) → `adb forward` พอร์ต 8088 แล้วอ่าน local token จาก prefs บนรถเอง
 ใช้ Wi-Fi/รีโมทแทน: --url http://<ip>:8088 --token <token ที่จับคู่แล้ว>
@@ -127,8 +127,8 @@ def main():
 
     car = Car(a.url, a.token)
     if a.cmd == "view":
-        if a.file not in ("front", "rear", "3d", "2d", "rotl", "rotr"):
-            sys.exit("ระบุมุม: front rear 3d 2d rotl rotr")
+        if a.file not in ("front", "rear", "3d", "2d", "rotl", "rotr", "close"):
+            sys.exit("ระบุมุม: front rear 3d 2d rotl rotr close")
         print(car.set_view(a.file))
         return
     if a.cmd == "snap":

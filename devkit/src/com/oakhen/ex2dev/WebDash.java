@@ -388,7 +388,8 @@ final class WebDash {
         // ตั้งแต่นี้ต้องจับคู่แล้ว · CSV โหลดผ่านลิงก์ จึงรับ token ทาง query ได้เฉพาะ GET /trips.csv
         String tok = r.headers.get("x-token");
         if (tok == null && r.method.equals("GET") && (p.equals("/trips.csv")
-                || p.equals("/api/avm/snap") || p.equals("/api/avm/live") || p.equals("/api/avm/clip"))) tok = r.query.get("t");   // <img>/<video> ส่ง header ไม่ได้
+                || p.equals("/api/avm/snap") || p.equals("/api/avm/live") || p.equals("/api/avm/clip")
+                || p.equals("/api/cam/snap") || p.equals("/api/cam/live") || p.equals("/api/cam/clip"))) tok = r.query.get("t");   // <img>/<video> ส่ง header ไม่ได้
         if (!r.trusted && !authed(tok, r.local)) { json(out, 401, "{\"error\":\"unpaired\"}"); return; }
 
         if (p.startsWith("/api/climate")) { int[] code = {200}; String body = ClimateApi.handle(sApp, r.method, p, r.form, code); json(out, code[0], body); return; }
@@ -424,12 +425,13 @@ final class WebDash {
             return;
         }
         if (r.method.equals("POST") && p.equals("/api/camera")) {   // เปิดกล้องรอบคัน 360 บนจอรถ (ปิดที่จอรถเอง)
-            if (moving()) { json(out, 409, "{\"error\":\"moving\"}"); return; }
+            if (!parked()) { json(out, 409, "{\"error\":\"moving\"}"); return; }
             boolean ok = Camera.open360(sApp);
             json(out, ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"error\":\"camera\"}");
             return;
         }
         if (p.startsWith("/api/avm/")) { avm(r, p, out); return; }   // จับภาพ/อัดกล้องรอบคันจากหน้าจอ (docs/19)
+        if (p.startsWith("/api/cam/")) { cam(r, p, out); return; }   // กล้องติดรถจากกล้องตัวรถ ไม่ขึ้นจอ (CarCam, docs/19 เฟส 5)
         if (r.method.equals("GET") && p.equals("/api/summary")) {
             try { json(out, 200, ClaudeAgent.tripSummary(sApp)); } catch (Throwable t) { json(out, 500, "{\"error\":\"summary\"}"); }
             return;
@@ -684,11 +686,22 @@ final class WebDash {
         try { return new org.json.JSONObject(live()).optDouble("speed", 0) > 10; } catch (Throwable t) { return false; }
     }
 
-    /** ให้หน้า 360° ขึ้นจอ: ขึ้นอยู่แล้ว → ไม่ต้องสั่งซ้ำ/รอ · ไม่งั้นสั่งเปิดแล้วรอ (สูงสุด ~3 วิ) · false = รถวิ่ง */
+    /**
+     * จอดจริง = มีรถ + ความเร็ว < 1 + เกียร์ P (4) · อ่านไม่ได้ = ไม่จอด (fail-closed)
+     * ใช้กับทุกอย่างที่ "เปลี่ยนจอรถ" (เปิด 360°, สลับมุม, อัดหน้าจอ) — ถอย R / ติดไฟแดงเกียร์ D ห้ามเด้งอะไรทับจอ
+     */
+    private static boolean parked() {
+        try {
+            org.json.JSONObject j = new org.json.JSONObject(live());
+            return j.optBoolean("car") && !j.isNull("speed") && j.optDouble("speed", 99) < 1 && j.optInt("gear", -1) == 4;
+        } catch (Throwable t) { return false; }
+    }
+
+    /** ให้หน้า 360° ขึ้นจอ: ขึ้นอยู่แล้ว → ไม่ต้องสั่งซ้ำ/รอ · ไม่งั้นสั่งเปิดแล้วรอ (สูงสุด ~3 วิ) · false = ไม่ได้จอด P */
     private static boolean ensure360() throws Exception {
         AvmCapture.snapshot(320, 50, "all");
         if (AvmCapture.sVisible) return true;
-        if (moving()) return false;
+        if (!parked()) return false;
         Camera.open360(sApp);
         for (int i = 0; i < 6; i++) {
             Thread.sleep(500);
@@ -747,9 +760,9 @@ final class WebDash {
         }
         if (post && p.equals("/api/avm/rec")) {
             if ("0".equals(String.valueOf(r.form.get("on")))) { AvmCapture.stopRecord(); json(out, 200, AvmCapture.clips().toString()); return; }
-            if (moving()) { json(out, 409, "{\"error\":\"moving\"}"); return; }
+            if (!parked()) { json(out, 409, "{\"error\":\"moving\"}"); return; }
             if (AvmCapture.recording()) { json(out, 409, "{\"error\":\"busy\"}"); return; }
-            if (!"0".equals(String.valueOf(r.form.get("open")))) ensure360();
+            if (!"0".equals(String.valueOf(r.form.get("open"))) && !ensure360()) { json(out, 409, "{\"error\":\"moving\"}"); return; }
             int sec;
             try { sec = Integer.parseInt(String.valueOf(r.form.get("sec"))); } catch (Throwable t) { sec = 30; }
             String err = AvmCapture.startRecord(sec);
@@ -758,9 +771,11 @@ final class WebDash {
             return;
         }
         if (post && p.equals("/api/avm/view")) {   // สลับมุมกล้องบนจอรถ (ยิงท่านิ้วให้ evsapp — AvmTouch)
-            if (moving()) { json(out, 409, "{\"error\":\"moving\"}"); return; }
-            if (!"0".equals(String.valueOf(r.form.get("open")))) ensure360();
-            String err = AvmTouch.view(sApp, String.valueOf(r.form.get("v")));
+            String v = String.valueOf(r.form.get("v"));
+            // ปิด (แตะ X) ทำได้เสมอ = เอาหน้า 360° ออกจากจอคนขับ · เปิด/สลับมุม เฉพาะจอด P จริง
+            if (!"close".equals(v) && !parked()) { json(out, 409, "{\"error\":\"moving\"}"); return; }
+            if (!"close".equals(v) && !"0".equals(String.valueOf(r.form.get("open")))) ensure360();
+            String err = AvmTouch.view(sApp, v);
             if (err != null) { json(out, "bad_view".equals(err) ? 400 : 409, new org.json.JSONObject().put("error", err).toString()); return; }
             Thread.sleep(400);   // ให้ evsapp วาดมุมใหม่ก่อนตอบ (ภาพถัดไปของผู้ใช้จะเป็นมุมใหม่)
             json(out, 200, new org.json.JSONObject().put("ok", true).put("mode3d", AvmCapture.is3d() == 1).toString());
@@ -776,6 +791,108 @@ final class WebDash {
         if (post && p.equals("/api/avm/del")) {
             boolean ok = AvmCapture.delete(String.valueOf(r.form.get("f")));
             json(out, ok ? 200 : 404, AvmCapture.clips().toString());
+            return;
+        }
+        json(out, 404, "{\"error\":\"not_found\"}");
+    }
+
+    // ---------- กล้องติดรถ: เฟรมดิบ 4 กล้องจาก evsengine (ไม่ขึ้นจอ ใช้ได้แม้ขณะขับ — CarCam) ----------
+
+    private static final java.util.concurrent.atomic.AtomicInteger sCamGen = new java.util.concurrent.atomic.AtomicInteger();
+
+    private static void cam(Req r, String p, OutputStream out) throws Exception {
+        int tid = android.os.Process.myTid(), old = android.os.Process.getThreadPriority(tid);
+        try {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+            camRoute(r, p, out);
+        } finally {
+            try { android.os.Process.setThreadPriority(old); } catch (Throwable ignored) {}
+        }
+    }
+
+    private static String camView(Req r) {
+        String v = r.query.get("view");
+        for (String c : CarCam.CAMS) if (c.equals(v)) return v;
+        return "grid";
+    }
+
+    /** ให้มีเฟรมสด: ยังไม่รัน → เปิดแบบไม่อัด (ปิดเองเมื่อไม่มีคนใช้ 20 วิ) แล้วรอเฟรมแรก */
+    private static boolean ensureCam() {
+        CarCam.touch();
+        if (!CarCam.camOn()) return false;   // รถดับ/หลับ กล้องปิด → ตอบทันที ไม่ต้องรอ
+        if (!CarCam.running()) CarCam.start(sApp, false, 0);
+        return CarCam.waitFrame(9000);
+    }
+
+    private static void camRoute(Req r, String p, OutputStream out) throws Exception {
+        boolean get = r.method.equals("GET"), post = r.method.equals("POST");
+        AvmCapture.ensure(sApp);
+        boolean media = p.equals("/api/cam/snap") || p.equals("/api/cam/live") || p.equals("/api/cam/clip");
+        if (media && r.sock == null) { json(out, 400, "{\"error\":\"need_http\"}"); return; }   // BLE สะสมทั้งก้อนในหน่วยความจำ
+        String cors = "\r\nAccess-Control-Allow-Origin: *";
+        if (get && (p.equals("/api/cam/status") || p.equals("/api/cam/clips"))) { json(out, 200, CarCam.clips().toString()); return; }
+        if (post && p.equals("/api/cam/start")) {
+            int fps;
+            try { fps = Integer.parseInt(String.valueOf(r.form.get("fps"))); } catch (Throwable t) { fps = 0; }
+            String err = CarCam.start(sApp, !"0".equals(String.valueOf(r.form.get("rec"))), fps);
+            if (err != null) { json(out, 500, new org.json.JSONObject().put("error", err).toString()); return; }
+            json(out, 200, CarCam.status().toString());
+            return;
+        }
+        if (post && p.equals("/api/cam/stop")) {
+            if ("1".equals(String.valueOf(r.form.get("recOnly")))) CarCam.stopRec(); else CarCam.stop();
+            json(out, 200, CarCam.status().toString());
+            return;
+        }
+        if (post && p.equals("/api/cam/auto")) {
+            CarCam.prefs(sApp).edit().putBoolean(CarCam.PREF_AUTO, "1".equals(String.valueOf(r.form.get("on")))).apply();
+            json(out, 200, CarCam.status().toString());
+            return;
+        }
+        if (get && p.equals("/api/cam/snap")) {
+            byte[] j = ensureCam() ? CarCam.jpeg(camView(r), Math.max(160, Math.min(5120, qi(r, "w", 1536))), qi(r, "q", 80)) : null;
+            if (j == null) { json(out, 503, new org.json.JSONObject().put("error", "no_frame").put("status", CarCam.status()).toString()); return; }
+            out.write(("HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: " + j.length + cors
+                    + "\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n").getBytes("UTF-8"));
+            out.write(j);
+            out.flush();
+            return;
+        }
+        if (get && p.equals("/api/cam/live")) {
+            int gen = sCamGen.incrementAndGet();
+            if (r.sock != null) try { r.sock.setSendBufferSize(48 * 1024); r.sock.setTcpNoDelay(true); } catch (Throwable ignored) {}
+            int fps = Math.max(1, Math.min(10, qi(r, "fps", 5))), w = qi(r, "w", 960), q = qi(r, "q", 60);
+            if (r.remote) { fps = Math.min(fps, 5); w = Math.min(w, 640); q = Math.min(q, 55); }   // Tailscale: เหลือแบนด์วิดท์ให้คำสั่งอื่น
+            if (!ensureCam()) { json(out, 503, new org.json.JSONObject().put("error", "no_frame").put("status", CarCam.status()).toString()); return; }
+            String view = camView(r);
+            long end = System.currentTimeMillis() + Math.max(5, Math.min(600, qi(r, "sec", 300))) * 1000L;
+            out.write(("HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=ex2frame" + cors
+                    + "\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n").getBytes("UTF-8"));
+            while (System.currentTimeMillis() < end && sCamGen.get() == gen && CarCam.running()) {
+                long t0 = System.currentTimeMillis();
+                CarCam.touch();
+                byte[] j = CarCam.jpeg(view, w, q);
+                if (j != null) {
+                    out.write(("--ex2frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + j.length + "\r\n\r\n").getBytes("UTF-8"));
+                    out.write(j);
+                    out.write("\r\n".getBytes("UTF-8"));
+                    out.flush();
+                }
+                long left = 1000 / fps - (System.currentTimeMillis() - t0);
+                if (left > 0) Thread.sleep(left);
+            }
+            return;
+        }
+        if (get && p.equals("/api/cam/clip")) {
+            File f = CarCam.clip(r.query.get("f"));
+            if (f == null) { json(out, 404, "{\"error\":\"not_found\"}"); return; }
+            sendFile(out, f, r.headers.get("range"), "video/mp4", "1".equals(r.query.get("dl")) ? f.getName() : null);
+            return;
+        }
+        if (post && p.equals("/api/cam/del")) {
+            File f = CarCam.clip(String.valueOf(r.form.get("f")));
+            boolean ok = f != null && f.delete();
+            json(out, ok ? 200 : 404, CarCam.clips().toString());
             return;
         }
         json(out, 404, "{\"error\":\"not_found\"}");

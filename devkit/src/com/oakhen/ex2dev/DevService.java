@@ -52,6 +52,7 @@ public class DevService extends Service {
             new Handler(Looper.getMainLooper()).postDelayed(() -> { try { ChargerDb.refreshIfStale(app); } catch (Throwable ignored) {} }, 120000);
             // เวลาไทย + ซิงก์เวลาจากเน็ต (จอเดิมใช้โซนจีน นาฬิกาเร็ว 1 ชม.)
             try { TimeKeeper.start(app); } catch (Throwable t) { Log.e(TAG, "TimeKeeper", t); }
+            try { CarCam.boot(app); } catch (Throwable t) { Log.e(TAG, "CarCam", t); }
             // แบ่งจอปิดแอนิเมชันชั่วคราว — ถ้า process ตายก่อนคืนค่า ให้คืนตอนนี้
             try { SplitScreen.animRestore(app); } catch (Throwable t) { Log.e(TAG, "animRestore", t); }
             // task ที่ค้างโหมดหน้าต่างจากแบ่งจอรอบก่อน (process ตาย/อัปเดตแอพ) → คืนเต็มจอ ไม่งั้นเปิดจากหน้าหลักแล้วได้ครึ่งจอ

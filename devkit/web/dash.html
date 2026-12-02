@@ -55,6 +55,8 @@ button:disabled{opacity:.45;cursor:default}
 .avm-view video{width:100%}
 .avm-seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;border-radius:12px;background:var(--sunk);margin-top:6px}
 .avm-seg button{min-height:40px;border:0;background:transparent;font-size:14px}
+.avm-onoff{display:flex;gap:6px}
+.dc-seg{grid-template-columns:repeat(5,1fr)}
 .avm-cams{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
 .avm-cams button{min-height:44px;font-size:14px;padding:0 4px}
 .avm-seg button[aria-pressed="true"]{background:var(--card,#fff);box-shadow:0 1px 3px rgba(0,0,0,.15)}
@@ -252,7 +254,7 @@ form input{min-width:0}
 
       <div class="card">
         <div class="ch"><span class="ic"><svg class="i"><use href="#i-cam"/></svg></span><h2>กล้องรอบคัน<small>360° / AVM</small></h2></div>
-        <div class="row"><span>เปิดภาพกล้องบนจอรถ</span><button id="camBtn" class="primary">เปิดกล้อง 360°</button></div>
+        <div class="row"><span>ภาพกล้องบนจอรถ</span><span class="avm-onoff"><button id="camOff">ปิด</button><button id="camBtn" class="primary">เปิดกล้อง 360°</button></span></div>
         <div class="avm-btns">
           <button id="avmSnap">ถ่ายภาพ</button>
           <button id="avmLive">ดูสด</button>
@@ -272,7 +274,29 @@ form input{min-width:0}
         <div class="avm-view hide" id="avmView"><img id="avmImg" alt="ภาพกล้องรอบคันจากจอรถ"></div>
         <div class="err" id="camErr" role="status" aria-live="polite"></div>
         <div id="avmClips"></div>
-        <p class="muted">ภาพ/วิดีโอจับจากหน้าจอรถตอนหน้า 360° แสดงอยู่ (เปิดให้อัตโนมัติ · ใช้ได้เมื่อรถวิ่งไม่เกิน 10 กม./ชม.) · ปิดโดยแตะ X ที่จอรถ หรือเปลี่ยนเกียร์</p>
+        <p class="muted">ภาพ/วิดีโอจับจากหน้าจอรถตอนหน้า 360° แสดงอยู่ (เปิดให้อัตโนมัติ · ใช้ได้เฉพาะจอดเกียร์ P) · ปิดด้วยปุ่ม "ปิด" หรือแตะ X ที่จอรถ / เปลี่ยนเกียร์</p>
+      </div>
+
+      <div class="card">
+        <div class="ch"><span class="ic"><svg class="i"><use href="#i-cam"/></svg></span><h2>กล้องติดรถ<small>อัดจากกล้องตัวรถ 4 ตัว · ไม่ขึ้นจอ</small></h2></div>
+        <div class="row"><span>สถานะ</span><b id="dcState">–</b></div>
+        <div class="row"><span>อัดอัตโนมัติ <span class="muted">(ออกจากเกียร์ P → อัด · จอด P 3 นาที → หยุด)</span></span><button id="dcAuto" class="tog">–</button></div>
+        <div class="avm-btns">
+          <button id="dcSnap">ถ่ายภาพ</button>
+          <button id="dcLive">ดูสด</button>
+          <button id="dcRec">เริ่มอัด</button>
+        </div>
+        <div class="avm-seg dc-seg" role="group" aria-label="เลือกกล้อง">
+          <button data-dc="grid" aria-pressed="true">4 มุม</button>
+          <button data-dc="front" aria-pressed="false">หน้า</button>
+          <button data-dc="rear" aria-pressed="false">หลัง</button>
+          <button data-dc="left" aria-pressed="false">ซ้าย</button>
+          <button data-dc="right" aria-pressed="false">ขวา</button>
+        </div>
+        <div class="avm-view hide" id="dcView"><img id="dcImg" alt="ภาพจากกล้องตัวรถ"></div>
+        <div class="err" id="dcErr" role="status" aria-live="polite"></div>
+        <div id="dcClips"></div>
+        <p class="muted">ใช้ได้ทั้งตอนขับ — ไม่แตะหน้าจอรถเลย · ไฟล์ละ 1 นาที (4 มุมในภาพเดียว) เก็บในรถ ลบเก่าอัตโนมัติเมื่อเกิน 8 GB · ถอยเกียร์ R จะหยุดชั่วคราว (ไม่รบกวนกล้องถอย) · รถดับ/หลับ = กล้องปิด ไม่มีภาพ</p>
       </div>
 
       <div class="card">
@@ -576,17 +600,25 @@ form input{min-width:0}
       .then(function(){ b.textContent = old; b.disabled = false; });
   };
 
+  $('camOff').onclick = function(){   // ปิดหน้า 360° บนจอรถ (แตะ X ให้) → จอรถกลับเป็นแผนที่/หน้าเดิม
+    var b = $('camOff'); b.disabled = true; avmInfo('กำลังปิด…');
+    api('POST', '/api/avm/view', 'v=close').then(function(j){
+      if (j && j.ok) { avmInfo('✓ ปิดหน้า 360° บนจอรถแล้ว'); if (avmLiveOn) $('avmLive').click(); }
+      else $('camErr').textContent = (j && j.error === 'not_visible') ? 'หน้า 360° ไม่ได้เปิดอยู่' : avmErr(j);
+    }).catch(function(){ $('camErr').textContent = 'ต่อจอรถไม่ได้'; }).then(function(){ b.disabled = false; });
+  };
+
   // ---- จับภาพ/ดูสด/อัด กล้องรอบคัน (จากหน้าจอรถ — docs/19) ----
   // ดูสด: เล็ก+เบา (640 px, JPEG 60) แต่ลื่น (10 ภาพ/วิ) · 5 นาทีต่อครั้ง
   var AVM_LIVE = 'fps=10&sec=300&w=640&q=60';
   var avmLiveT = null, avmLiveOn = false, avmPoll = null, avmView = 'cam';
   try { avmView = localStorage.getItem('ex2avmView') || 'cam'; } catch (e) {}
-  document.querySelectorAll('.avm-seg button').forEach(function(b){
+  document.querySelectorAll('.avm-seg:not(.dc-seg) button').forEach(function(b){
     b.setAttribute('aria-pressed', b.dataset.view === avmView ? 'true' : 'false');
     b.onclick = function(){
       avmView = b.dataset.view;
       try { localStorage.setItem('ex2avmView', avmView); } catch (e) {}
-      document.querySelectorAll('.avm-seg button').forEach(function(o){ o.setAttribute('aria-pressed', o === b ? 'true' : 'false'); });
+      document.querySelectorAll('.avm-seg:not(.dc-seg) button').forEach(function(o){ o.setAttribute('aria-pressed', o === b ? 'true' : 'false'); });
       var img = $('avmImg');   // กำลังดูอยู่ → โหลดมุมใหม่ทันที (ไม่ต้องเปิด 360° ซ้ำ)
       if (avmLiveOn) avmShow(avmUrl('/api/avm/live', AVM_LIVE));
       else if (img.getAttribute('src') && img.style.display !== 'none') avmSnapLoad('w=1280');
@@ -598,7 +630,8 @@ form input{min-width:0}
     .observe($('camErr'), {childList: true, characterData: true, subtree: true});
   function avmErr(j){
     var e = j && j.error;
-    return e === 'moving' ? 'รถกำลังวิ่ง — ใช้ได้เมื่อช้ากว่า 10 กม./ชม.' : e === 'busy' ? 'กำลังใช้งานอยู่ (มีคนดู/อัดอยู่)'
+    return e === 'moving' ? 'ใช้ได้เฉพาะตอนจอดเกียร์ P (ไม่ให้อะไรเด้งทับจอตอนขับ/ถอย)' : e === 'busy' ? 'กำลังใช้งานอยู่ (มีคนดู/อัดอยู่)'
+      : e === 'late' ? 'จอรถตอบช้าเกิน — ยกเลิกเพื่อความปลอดภัย ลองใหม่' : e === 'need_http' ? 'ต้องเชื่อมแบบ Wi-Fi หรือ Tailscale'
       : e === 'screencap' ? 'จับภาพหน้าจอไม่ได้' : e === 'not_visible' ? 'จอรถไม่ได้แสดงหน้า 360° — กด "เปิดกล้อง 360°" ก่อน'
       : e === 'root' ? 'สั่งจอรถไม่ได้ (Termux/adb บนรถไม่พร้อม)' : e ? ('ผิดพลาด: ' + e) : 'ทำไม่สำเร็จ';
   }
@@ -730,6 +763,108 @@ form input{min-width:0}
     $(id).onclick = function(){ var v = $('avmView').querySelector('video'); if (v) { v.pause(); v.remove(); } $('avmImg').style.display = ''; f(); };
   });
   avmLoad();
+
+  // ---- กล้องติดรถ (CarCam): เฟรมดิบ 4 กล้องจาก evsengine — ไม่แตะจอรถ ใช้ได้ตอนขับ ----
+  var dcCam = 'grid', dcLiveOn = false, dcLiveT = null, dcPoll = null, dcBlob = null, dcLast = null;
+  try { dcCam = localStorage.getItem('ex2dcCam') || 'grid'; } catch (e) {}
+  function dcUrl(p, q){ return avmBase + p + '?t=' + encodeURIComponent(T || '') + '&view=' + dcCam + '&_=' + Date.now() + (q ? '&' + q : ''); }
+  function dcErrText(j){
+    var e = j && j.error;
+    return e === 'no_frame' ? ((j.status && j.status.camOn === false) ? 'กล้องปิดอยู่ (รถดับ/หลับ) — ติดเครื่องก่อน' : 'ยังไม่ได้ภาพจากกล้อง (Termux/adb บนรถไม่พร้อม?)')
+      : e === 'need_http' ? 'ต้องเชื่อมแบบ Wi-Fi หรือ Tailscale' : e ? ('ผิดพลาด: ' + e) : 'ทำไม่สำเร็จ';
+  }
+  function dcClearVideo(){ var v = $('dcView').querySelector('video'); if (v) { v.pause(); v.remove(); } $('dcImg').style.display = ''; }
+  function dcShow(src){
+    var img = $('dcImg'); dcClearVideo();
+    $('dcView').classList.remove('hide');
+    img.onerror = function(){ if (img.getAttribute('src')) $('dcErr').textContent = 'โหลดภาพไม่ได้ — กล้องอาจปิดอยู่'; dcStopLive(); };
+    img.src = src;
+  }
+  function dcStopLive(){ dcLiveOn = false; $('dcLive').textContent = 'ดูสด'; $('dcLive').classList.remove('on'); clearTimeout(dcLiveT); }
+  function dcSnap(){
+    return avmReady().then(function(ok){ if (!ok) return;
+      $('dcErr').textContent = 'กำลังดึงภาพจากกล้อง…';
+      return fetch(dcUrl('/api/cam/snap', 'w=' + (dcCam === 'grid' ? 1536 : 1280)), {cache: 'no-store'}).then(function(r){
+        if (!r.ok) return r.json().then(function(j){ throw dcErrText(j); }, function(){ throw 'ทำไม่สำเร็จ'; });
+        return r.blob().then(function(b){
+          if (dcBlob) URL.revokeObjectURL(dcBlob);
+          dcBlob = URL.createObjectURL(b); dcShow(dcBlob); $('dcErr').textContent = '';
+        });
+      }).catch(function(e){ $('dcErr').textContent = typeof e === 'string' ? e : 'ต่อจอรถไม่ได้'; });
+    });
+  }
+  document.querySelectorAll('.dc-seg button').forEach(function(b){
+    b.setAttribute('aria-pressed', b.dataset.dc === dcCam ? 'true' : 'false');
+    b.onclick = function(){
+      dcCam = b.dataset.dc;
+      try { localStorage.setItem('ex2dcCam', dcCam); } catch (e) {}
+      document.querySelectorAll('.dc-seg button').forEach(function(o){ o.setAttribute('aria-pressed', o === b ? 'true' : 'false'); });
+      if (dcLiveOn) dcShow(dcUrl('/api/cam/live', 'fps=5&sec=300&w=' + (dcCam === 'grid' ? 960 : 800) + '&q=60'));
+      else if ($('dcImg').getAttribute('src') && $('dcImg').style.display !== 'none') dcSnap();
+    };
+  });
+  $('dcSnap').onclick = function(){ dcStopLive(); var b = $('dcSnap'); b.disabled = true; dcSnap().then(function(){ b.disabled = false; }); };
+  $('dcLive').onclick = function(){
+    if (dcLiveOn) { $('dcImg').removeAttribute('src'); $('dcView').classList.add('hide'); dcStopLive(); return; }
+    dcLiveOn = true; $('dcLive').textContent = 'หยุดดู'; $('dcLive').classList.add('on'); $('dcErr').textContent = '';
+    avmReady().then(function(ok){
+      if (!ok) { dcStopLive(); return; }
+      if (dcLiveOn) dcShow(dcUrl('/api/cam/live', 'fps=5&sec=300&w=' + (dcCam === 'grid' ? 960 : 800) + '&q=60'));
+    });
+    dcLiveT = setTimeout(function(){ if (dcLiveOn) dcStopLive(); }, 301000);
+  };
+  $('dcRec').onclick = function(){
+    var b = $('dcRec'); b.disabled = true;
+    var p = (dcLast && dcLast.recording) ? api('POST', '/api/cam/stop', 'recOnly=0') : api('POST', '/api/cam/start', 'rec=1&fps=5');
+    p.then(function(j){ if (j && j.error) $('dcErr').textContent = dcErrText(j); dcRender(j); })
+      .catch(function(){ $('dcErr').textContent = 'ต่อจอรถไม่ได้'; }).then(function(){ b.disabled = false; setTimeout(dcLoad, 4000); });
+  };
+  $('dcAuto').onclick = function(){
+    if (!dcLast) return;
+    api('POST', '/api/cam/auto', 'on=' + (dcLast.auto ? 0 : 1)).then(dcRender).catch(function(){ $('dcErr').textContent = 'ต่อจอรถไม่ได้'; });
+  };
+  function dcRender(j){
+    if (!j || j.error) return;
+    if (j.running != null) dcLast = Object.assign(dcLast || {}, j);
+    var s = dcLast || j;
+    var st = s.recording ? ('● กำลังอัด' + (s.realFps ? ' · ' + s.realFps + ' ภาพ/วิ' : '')) : s.running ? 'เปิดอยู่ (ไม่อัด)' : 'ปิด';
+    if (s.pausedR) st += ' · หยุดชั่วคราว (เกียร์ R)';
+    else if (s.running && s.camOn === false) st += ' · กล้องปิด (รถดับ)';
+    if (s.error) st += ' · ' + s.error;
+    $('dcState').textContent = st;
+    var a = $('dcAuto'); a.textContent = s.auto ? 'เปิด' : 'ปิด'; a.classList.toggle('on', !!s.auto); a.setAttribute('aria-pressed', !!s.auto);
+    var r = $('dcRec'); r.textContent = s.recording ? 'หยุดอัด' : 'เริ่มอัด'; r.classList.toggle('on', !!s.recording);
+    clearTimeout(dcPoll);
+    if (s.running) dcPoll = setTimeout(dcLoad, 5000);
+    if (!j.clips) return;
+    var box = $('dcClips'); box.textContent = '';
+    if (j.total) { var t = document.createElement('div'); t.className = 'muted'; t.textContent = 'ใช้ที่ ' + avmSize(j.total) + ' / ' + avmSize(j.max); box.appendChild(t); }
+    j.clips.slice(0, 20).forEach(function(c){
+      var row = document.createElement('div'); row.className = 'clip';
+      var name = document.createElement('span');
+      name.textContent = new Date(c.at).toLocaleString('th-TH', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'}) + ' · ' + avmSize(c.size);
+      var play = document.createElement('button'); play.textContent = 'เล่น';
+      play.onclick = function(){ avmReady().then(function(ok){
+        if (!ok) return;
+        dcStopLive(); $('dcImg').removeAttribute('src'); dcClearVideo();
+        var v = $('dcView'); v.classList.remove('hide'); $('dcImg').style.display = 'none';
+        var vid = document.createElement('video');
+        vid.controls = true; vid.playsInline = true; vid.setAttribute('playsinline', ''); vid.src = dcUrl('/api/cam/clip', 'f=' + encodeURIComponent(c.f));
+        v.appendChild(vid); vid.play && vid.play().catch(function(){});
+      }); };
+      var dl = document.createElement('a'); dl.className = 'btn'; dl.textContent = 'โหลด';
+      dl.href = dcUrl('/api/cam/clip', 'dl=1&f=' + encodeURIComponent(c.f)); dl.setAttribute('download', c.f);
+      var del = document.createElement('button'); del.textContent = 'ลบ'; del.setAttribute('aria-label', 'ลบคลิป ' + c.f);
+      del.onclick = function(){
+        if (del.dataset.sure !== '1') { del.dataset.sure = '1'; del.textContent = 'ยืนยัน?'; setTimeout(function(){ del.dataset.sure = ''; del.textContent = 'ลบ'; }, 3000); return; }
+        api('POST', '/api/cam/del', 'f=' + encodeURIComponent(c.f)).then(dcRender).catch(function(){});
+      };
+      row.appendChild(name); row.appendChild(play); row.appendChild(dl); row.appendChild(del);
+      box.appendChild(row);
+    });
+  }
+  function dcLoad(){ if (T && !document.hidden) avmFetchBase().then(function(){ return api('GET', '/api/cam/clips'); }).then(dcRender).catch(function(){}); }
+  dcLoad();
   $('acBtn').onclick = function(){ if (last && last.ac != null) hvac('ac=' + (last.ac ? 0 : 1)); };
   document.querySelectorAll('[data-temp]').forEach(function(b){
     b.onclick = function(){ if (last && last.temp != null) hvac('temp=' + (Number(last.temp) + 0.5 * Number(b.dataset.temp))); };
