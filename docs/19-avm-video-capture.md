@@ -64,3 +64,10 @@
 ### เฟส 4 — งานวิจัยต่อ (ยังไม่ทำ)
 - อัด "ตอนขับ" จริงโดยไม่บังจอ: ทางที่เหลือคือกล้องติดรถแยก (Wi-Fi dashcam ที่ส่ง RTSP) แล้วให้แอปบนจอรถอัด/ดึงเฟรม — ไม่ยุ่งกับระบบกล้องของรถเลย
 - `vendor.video.evs.dump_render_direct_view` (evsapp dump YUV ลง /sdcard) — ได้ภาพเดียวกับหน้าจอ ไม่ดีกว่า screencap จึงพักไว้
+
+### เฟส 3.6 — ดูในแอป iPhone (2 ธ.ค.) ✅ (เทสจำลองบน PC)
+- ปัญหา: แอป iPhone โหลด dash.html จากไฟล์ในเครื่อง + fetch วิ่งผ่าน native เป็น "ข้อความ" → `<img src="/api/avm/...">` ชี้ไป file:// และ JPEG ผ่าน bridge พัง
+- แก้ฝั่งหน้าเว็บอย่างเดียว (ไม่ต้องลง IPA ใหม่ — แอปดึง dash.html ล่าสุดจากรถเองตอนเปิดแอป ถ้าต่อแบบ HTTP/Tailscale):
+  `GET /api/avm/base` → รถตอบ `http://<Host ที่แอปใช้ต่อ>` (Wi-Fi :8088 / Tailscale :8089; BLE ไม่มี Host → null) → หน้าโหลดภาพ/วิดีโอตรงจาก URL นั้น
+- snap ใส่ CORS (`Access-Control-Allow-Origin: *` + expose `X-Avm-Visible`) เพราะหน้าในแอปเป็น file:// · ATS ของแอปเปิด `NSAllowsArbitraryLoads` อยู่แล้ว
+- โหมด Bluetooth อย่างเดียว: ดูภาพไม่ได้ (แจ้งในหน้า)

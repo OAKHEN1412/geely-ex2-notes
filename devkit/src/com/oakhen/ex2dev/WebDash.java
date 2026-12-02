@@ -700,11 +700,21 @@ final class WebDash {
         if (get && (p.equals("/api/avm/snap") || p.equals("/api/avm/live")) && "1".equals(r.query.get("open"))) {
             if (!ensure360()) { json(out, 409, "{\"error\":\"moving\"}"); return; }
         }
+        if (get && p.equals("/api/avm/base")) {
+            // แอป iPhone โหลดหน้าเว็บจากไฟล์ในเครื่อง และส่ง fetch ผ่าน native เป็น "ข้อความ" → ภาพ/วิดีโอต้องโหลดตรงจาก
+            // URL ของรถ · Host ที่ native ส่งมา = ที่อยู่ที่แอปใช้ต่อรถอยู่จริง (Wi-Fi :8088 หรือ Tailscale :8089) · BLE ไม่มี Host
+            String host = r.headers.get("host");
+            boolean ok = host != null && host.matches("[A-Za-z0-9.\\-]+(:[0-9]{1,5})?") && !host.startsWith("127.") && !host.startsWith("localhost");
+            json(out, 200, new org.json.JSONObject().put("base", ok ? "http://" + host : org.json.JSONObject.NULL).toString());
+            return;
+        }
         if (get && p.equals("/api/avm/snap")) {
             byte[] j = AvmCapture.snapshot(qi(r, "w", 1280), qi(r, "q", 80), view(r));
             if (j == null) { json(out, 500, "{\"error\":\"screencap\"}"); return; }
             out.write(("HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: " + j.length
                     + "\r\nX-Avm-Visible: " + (AvmCapture.sVisible ? 1 : 0)   // 0 = จอไม่ได้แสดงหน้า 360° (ภาพนี้ไม่ใช่กล้อง)
+                    // หน้าในแอป iPhone เป็น file:// → fetch ข้ามต้นทาง ต้องมี CORS (ไม่มี cookie, token อยู่ใน ?t= อยู่แล้ว)
+                    + "\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Expose-Headers: X-Avm-Visible"
                     + "\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n").getBytes("UTF-8"));
             out.write(j);
             out.flush();

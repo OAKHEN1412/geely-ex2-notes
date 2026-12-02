@@ -591,7 +591,23 @@ form input{min-width:0}
     return e === 'moving' ? 'รถกำลังวิ่ง — ใช้ได้เมื่อช้ากว่า 10 กม./ชม.' : e === 'busy' ? 'กำลังใช้งานอยู่ (มีคนดู/อัดอยู่)'
       : e === 'screencap' ? 'จับภาพหน้าจอไม่ได้' : e ? ('ผิดพลาด: ' + e) : 'ทำไม่สำเร็จ';
   }
-  function avmUrl(p, q){ return p + '?t=' + encodeURIComponent(T || '') + '&view=' + avmView + '&_=' + Date.now() + (q ? '&' + q : ''); }
+  // ในแอป iPhone (window.__ex2bridge) หน้านี้เป็นไฟล์ในเครื่อง และ fetch วิ่งผ่าน native เป็นข้อความ → ภาพ/วิดีโอ
+  // ต้องโหลดตรงจากที่อยู่รถที่แอปใช้อยู่ (ถามรถผ่าน /api/avm/base) · เบราว์เซอร์ปกติใช้ path ตรง ๆ ได้เลย
+  var avmBase = '', avmBaseP = null;
+  function avmFetchBase(){
+    if (!window.__ex2bridge || avmBase) return Promise.resolve(true);
+    if (!avmBaseP) avmBaseP = api('GET', '/api/avm/base').then(function(j){
+      avmBase = (j && j.base) || ''; avmBaseP = null; return !!avmBase;
+    }, function(){ avmBaseP = null; return false; });
+    return avmBaseP;
+  }
+  function avmReady(){
+    return avmFetchBase().then(function(ok){
+      if (!ok) $('camErr').textContent = 'ภาพกล้องต้องเชื่อมแบบ Wi-Fi หรือ Tailscale (Bluetooth ส่งภาพไม่ได้)';
+      return ok;
+    });
+  }
+  function avmUrl(p, q){ return avmBase + p + '?t=' + encodeURIComponent(T || '') + '&view=' + avmView + '&_=' + Date.now() + (q ? '&' + q : ''); }
   function avmShow(src){
     var img = $('avmImg');
     $('avmView').classList.remove('hide');
@@ -605,6 +621,7 @@ form input{min-width:0}
   // ภาพนิ่งโหลดด้วย fetch เพื่ออ่าน X-Avm-Visible (0 = จอรถไม่ได้แสดงหน้า 360° → ภาพนี้ไม่ใช่กล้อง)
   function avmSnapLoad(q){
     var img = $('avmImg'); img.onload = null;
+    return avmReady().then(function(ok){ if (!ok) return;
     return fetch(avmUrl('/api/avm/snap', q), {cache: 'no-store'}).then(function(r){
       if (!r.ok) return r.json().then(function(j){ throw avmErr(j); }, function(){ throw 'ทำไม่สำเร็จ'; });
       var vis = r.headers.get('X-Avm-Visible');
@@ -615,6 +632,7 @@ form input{min-width:0}
         $('camErr').textContent = vis === '0' ? 'จอรถไม่ได้แสดงหน้า 360° ตอนนี้ — ภาพนี้คือหน้าจอปกติ' : '';
       });
     }).catch(function(e){ $('camErr').textContent = typeof e === 'string' ? e : 'ต่อจอรถไม่ได้'; });
+    });
   }
   $('avmSnap').onclick = function(){
     avmStopLive(); avmInfo('กำลังเปิดกล้องและถ่ายภาพ…');
@@ -626,7 +644,10 @@ form input{min-width:0}
     avmLiveOn = true; $('avmLive').textContent = 'หยุดดู'; $('avmLive').classList.add('on');
     avmInfo('ดูสด ~2 ภาพ/วิ (60 วิ)');
     var img = $('avmImg'); img.onload = null;
-    avmShow(avmUrl('/api/avm/live', 'open=1&fps=2&sec=60&w=960'));
+    avmReady().then(function(ok){
+      if (!ok) { avmStopLive(); return; }
+      if (avmLiveOn) avmShow(avmUrl('/api/avm/live', 'open=1&fps=2&sec=60&w=960'));
+    });
     setTimeout(function(){ if (avmLiveOn) avmStopLive(); }, 61000);
   };
   $('avmRec').onclick = function(){
@@ -655,7 +676,8 @@ form input{min-width:0}
       var d = new Date(c.at);
       name.textContent = d.toLocaleString('th-TH', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'}) + ' · ' + avmSize(c.size);
       var play = document.createElement('button'); play.textContent = 'เล่น';
-      play.onclick = function(){
+      play.onclick = function(){ avmReady().then(function(ok){ if (ok) playClip(); }); };
+      function playClip(){
         avmStopLive(); $('avmImg').removeAttribute('src');
         var v = $('avmView'); v.classList.remove('hide');
         var old = v.querySelector('video'); if (old) old.remove();
@@ -663,7 +685,7 @@ form input{min-width:0}
         var vid = document.createElement('video');
         vid.controls = true; vid.playsInline = true; vid.setAttribute('playsinline', ''); vid.src = avmUrl('/api/avm/clip', 'f=' + encodeURIComponent(c.f));
         v.appendChild(vid); vid.play && vid.play().catch(function(){});
-      };
+      }
       var dl = document.createElement('a'); dl.className = 'btn'; dl.textContent = 'โหลด';
       dl.href = avmUrl('/api/avm/clip', 'dl=1&f=' + encodeURIComponent(c.f)); dl.setAttribute('download', c.f);
       var del = document.createElement('button'); del.textContent = 'ลบ'; del.setAttribute('aria-label', 'ลบคลิป ' + c.f);
@@ -675,7 +697,8 @@ form input{min-width:0}
       box.appendChild(row);
     });
   }
-  function avmLoad(){ if (T) api('GET', '/api/avm/clips').then(avmRender).catch(function(){}); }
+  // ถามที่อยู่รถก่อน (แอป iPhone) เพื่อให้ลิงก์ "โหลด" ของคลิปเป็น URL เต็ม
+  function avmLoad(){ if (T) avmFetchBase().then(function(){ return api('GET', '/api/avm/clips'); }).then(avmRender).catch(function(){}); }
   // คืน <img> เมื่อกลับมาดูภาพนิ่ง/สดหลังเล่นวิดีโอ
   ['avmSnap', 'avmLive'].forEach(function(id){
     var f = $(id).onclick;
