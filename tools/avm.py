@@ -2,7 +2,7 @@
 """ดึงภาพ/คลิปกล้องรอบคันจากจอรถ EX2 มาใช้ต่อบน PC (docs/19) — ใช้แค่ stdlib (+ ffmpeg สำหรับ crop)
 
   py tools/avm.py snap  [--view cam|front|top|all] [--open] [-o out.jpg]
-  py tools/avm.py live  [--view ...] [--fps 3] [--sec 30] [--open] [-d frames/]   # เก็บทุกเฟรมเป็น jpg
+  py tools/avm.py live  [--view ...] [--fps 10] [--sec 30] [--open] [-d frames/]   # เก็บทุกเฟรมเป็น jpg
   py tools/avm.py clips                                                       # รายการคลิปบนรถ
   py tools/avm.py pull  [-d clips/]                                           # โหลดคลิปทั้งหมดที่ยังไม่มี
   py tools/avm.py crop  clip.mp4 [--view front|top|cam] [-o out.mp4]          # ตัดแถบบน/เลือกมุม (ffmpeg)
@@ -52,7 +52,7 @@ class Car:
         with self._open("/api/avm/snap", view=view, w=w, open=1 if open_ else None) as r:
             return r.read(), r.headers.get("X-Avm-Visible") == "1"
 
-    def frames(self, view="cam", fps=3, sec=60, w=960, open_=False):
+    def frames(self, view="cam", fps=10, sec=60, w=640, open_=False):
         """generator ของ (jpeg_bytes, visible) จากสตรีม MJPEG"""
         with self._open("/api/avm/live", timeout=sec + 30, view=view, fps=fps, sec=sec, w=w, open=1 if open_ else None) as r:
             while True:
@@ -99,7 +99,7 @@ def main():
     ap.add_argument("file", nargs="?")
     ap.add_argument("--view", default="cam", choices=["cam", "front", "top", "all"])
     ap.add_argument("--open", action="store_true", help="สั่งเปิดหน้า 360° บนจอรถก่อน (เฉพาะรถจอด/ช้ากว่า 10 กม./ชม.)")
-    ap.add_argument("--fps", type=int, default=3)
+    ap.add_argument("--fps", type=int, default=10)
     ap.add_argument("--sec", type=int, default=30)
     ap.add_argument("-o", "--out")
     ap.add_argument("-d", "--dir", default=".")

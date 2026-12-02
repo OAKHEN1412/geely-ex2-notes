@@ -71,3 +71,12 @@
   `GET /api/avm/base` → รถตอบ `http://<Host ที่แอปใช้ต่อ>` (Wi-Fi :8088 / Tailscale :8089; BLE ไม่มี Host → null) → หน้าโหลดภาพ/วิดีโอตรงจาก URL นั้น
 - snap ใส่ CORS (`Access-Control-Allow-Origin: *` + expose `X-Avm-Visible`) เพราะหน้าในแอปเป็น file:// · ATS ของแอปเปิด `NSAllowsArbitraryLoads` อยู่แล้ว
 - โหมด Bluetooth อย่างเดียว: ดูภาพไม่ได้ (แจ้งในหน้า)
+
+### เฟส 3.7 — ดูสดลื่นขึ้น (2 ธ.ค.) ✅ เทสที่รถ
+- เดิม: spawn `screencap` ทุกเฟรม (ภาพเต็ม 8 MB) ~450 ms/เฟรม → 2–3 fps กระตุก
+- ใหม่: `SurfaceControl.screenshot(Rect, w, h, 0)` ในโปรเซสแอป (reflection, uid system) ให้ SurfaceFlinger ย่อทั้งจอบน GPU → ครอปเองใน Java
+  · **ROM นี้ไม่สน `sourceCrop`** (ขอครอปแล้วได้ทั้งจอบีบมา) → ขอทั้งจอขนาดย่อแล้วครอปทีหลัง · คืน hardware bitmap → `copy(ARGB_8888)`
+  · ใช้ไม่ได้เมื่อไหร่ → ถอยไป screencap อัตโนมัติ (header `X-Avm-Mode: surface|screencap`, `X-Avm-Ms`)
+- ผล: 44–120 ms/เฟรมที่ 640 px · ดูสด **10 fps** (59 เฟรม/6 วิ) · ~33 KB/เฟรม ≈ 2.7 Mbit/s · ตรวจหน้า 360° จากภาพกว้าง ≥960 หรือจับ 960×540 แยกทุก 0.7 วิ
+- ค่าเริ่มต้นดูสด: `fps=10&w=640&q=60&sec=300` (สูงสุด fps 15, 600 วิ)
+- ถ้ายังกระตุกตอนดูจากนอกบ้าน: Tailscale ต่อผ่าน relay (DERP "sin") แบนด์วิดท์จำกัด — ลด `w`/`q` หรือให้ต่อแบบ direct

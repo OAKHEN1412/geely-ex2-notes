@@ -713,6 +713,7 @@ final class WebDash {
             if (j == null) { json(out, 500, "{\"error\":\"screencap\"}"); return; }
             out.write(("HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: " + j.length
                     + "\r\nX-Avm-Visible: " + (AvmCapture.sVisible ? 1 : 0)   // 0 = จอไม่ได้แสดงหน้า 360° (ภาพนี้ไม่ใช่กล้อง)
+                    + "\r\nX-Avm-Mode: " + AvmCapture.sMode + "\r\nX-Avm-Ms: " + AvmCapture.sLastMs   // วินิจฉัย: ทางที่ใช้จับภาพ + เวลา
                     // หน้าในแอป iPhone เป็น file:// → fetch ข้ามต้นทาง ต้องมี CORS (ไม่มี cookie, token อยู่ใน ?t= อยู่แล้ว)
                     + "\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Expose-Headers: X-Avm-Visible"
                     + "\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n").getBytes("UTF-8"));
@@ -722,7 +723,7 @@ final class WebDash {
         }
         if (get && p.equals("/api/avm/live")) {
             int gen = sLiveGen.incrementAndGet();   // สายดูสดใหม่แทนที่สายเก่า (สลับมุม/เปิดซ้ำ) → ถือ thread ไม่เกิน 1 สาย
-            mjpeg(out, qi(r, "fps", 2), qi(r, "sec", 60), qi(r, "w", 960), view(r), gen);
+            mjpeg(out, qi(r, "fps", 8), qi(r, "sec", 300), qi(r, "w", 640), qi(r, "q", 60), view(r), gen);
             return;
         }
         if (post && p.equals("/api/avm/rec")) {
@@ -758,15 +759,15 @@ final class WebDash {
         return "all".equals(v) || "front".equals(v) || "top".equals(v) ? v : "cam";
     }
 
-    private static void mjpeg(OutputStream out, int fps, int sec, int w, String view, int gen) throws Exception {
-        fps = Math.max(1, Math.min(5, fps));
-        sec = Math.max(5, Math.min(120, sec));
+    private static void mjpeg(OutputStream out, int fps, int sec, int w, int q, String view, int gen) throws Exception {
+        fps = Math.max(1, Math.min(15, fps));
+        sec = Math.max(5, Math.min(600, sec));
         out.write(("HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=ex2frame\r\n"
                 + "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n").getBytes("UTF-8"));
         long end = System.currentTimeMillis() + sec * 1000L, gap = 1000 / fps;
         while (System.currentTimeMillis() < end && sLiveGen.get() == gen) {
             long t0 = System.currentTimeMillis();
-            byte[] j = AvmCapture.snapshot(w, 70, view);
+            byte[] j = AvmCapture.snapshot(w, q, view);
             if (j != null) {
                 out.write(("--ex2frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + j.length
                         + "\r\nX-Avm-Visible: " + (AvmCapture.sVisible ? 1 : 0) + "\r\n\r\n").getBytes("UTF-8"));

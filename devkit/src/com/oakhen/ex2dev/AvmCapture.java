@@ -32,7 +32,7 @@ public class AvmCapture {
     private static boolean sInit;
 
     static synchronized void ensure(android.content.Context c) {
-        if (!sInit) { init(c); sInit = true; }
+        if (!sInit) { init(c); display(c); sInit = true; }
     }
 
     /** เลือกโฟลเดอร์คลิปที่เขียนได้จริง: /sdcard/EX2DASH → external files ของแอป → files ภายใน */
@@ -96,11 +96,101 @@ public class AvmCapture {
 
     static volatile boolean sVisible;   // ผลตรวจของภาพล่าสุด
 
-    /** ภาพหน้าจอปัจจุบันเป็น JPEG (ตัดตาม view, ย่อกว้างไม่เกิน maxW) · cache 250 ms ต่อชุดพารามิเตอร์ */
+    // ---------- ทางเร็ว: SurfaceControl.screenshot ในโปรเซสเรา (ให้ SurfaceFlinger ตัด+ย่อบน GPU) ----------
+    // screencap ต้อง spawn โปรเซส + ส่งภาพเต็มจอ 8 MB ทุกเฟรม (~0.4 วิ) → ดูสดได้แค่ 2–3 fps กระตุก
+    // ทางนี้ขอภาพขนาดที่ต้องการตรง ๆ (เช่น 640 px) · ต้องเป็น uid system (เราเป็น) · ใช้ไม่ได้ → ถอยไป screencap
+    private static java.lang.reflect.Method sShot;
+    private static volatile boolean sFastBroken;
+    static volatile String sMode = "?";
+    static volatile long sLastMs;
+    private static int sDispW = 1920, sDispH = 1080;
+    private static long sVisAt;
+
+    static void display(android.content.Context c) {
+        try {
+            android.graphics.Point pt = new android.graphics.Point();
+            ((android.view.WindowManager) c.getSystemService(android.content.Context.WINDOW_SERVICE)).getDefaultDisplay().getRealSize(pt);
+            if (pt.x > 0 && pt.y > 0) { sDispW = pt.x; sDispH = pt.y; }
+        } catch (Throwable ignored) {}
+    }
+
+    /** ทั้งจอย่อเหลือ w×h (ROM นี้ "ไม่สน" sourceCrop — ทดสอบ 2 ธ.ค.: ขอครอปแล้วได้ทั้งจอบีบมา → ครอปเองทีหลัง) */
+    private static Bitmap grab(int w, int h) throws Exception {
+        if (sShot == null) sShot = Class.forName("android.view.SurfaceControl")
+                .getMethod("screenshot", android.graphics.Rect.class, int.class, int.class, int.class);
+        Bitmap b = (Bitmap) sShot.invoke(null, new android.graphics.Rect(0, 0, sDispW, sDispH), w, h, 0);
+        if (b == null) throw new IllegalStateException("screenshot=null");
+        if (b.getConfig() == Bitmap.Config.HARDWARE) {   // P คืน hardware bitmap → อ่านกลับมาเป็นพิกเซลก่อน
+            Bitmap s = b.copy(Bitmap.Config.ARGB_8888, false);
+            b.recycle();
+            b = s;
+        }
+        return b;
+    }
+
+    /** ตรวจหน้า 360° จากภาพทั้งจอที่ย่อแล้ว (กว้าง ≥ 960 ให้เส้นคั่น 8 px ยังเหลือ ≥ 4 px) */
+    private static boolean detect(Bitmap full) {
+        int fw = full.getWidth(), fh = full.getHeight();
+        int x = (DIV_X0 + DIV_X1) / 2 * fw / 1920, xl = (DIV_X0 - 12) * fw / 1920, xr = (DIV_X1 + 12) * fw / 1920;
+        int lit = 0, n = 0;
+        for (int y = fh / 5; y < fh - 10; y += Math.max(1, fh / 12), n++) {
+            if (rgb(full.getPixel(x, y)) > 30) return false;
+            if (rgb(full.getPixel(xl, y)) > 60 || rgb(full.getPixel(xr, y)) > 60) lit++;
+        }
+        return lit * 2 > n;
+    }
+
+    private static int rgb(int c) { return ((c >> 16) & 0xff) + ((c >> 8) & 0xff) + (c & 0xff); }
+
+    private static byte[] fastJpeg(int maxW, int quality, String view) throws Exception {
+        int[] c = cropRect(view, sDispW, sDispH);
+        int ow = maxW > 0 ? Math.min(maxW, c[2]) : c[2];
+        double s = ow / (double) c[2];
+        int fw = Math.max(1, (int) Math.round(sDispW * s)), fh = Math.max(1, (int) Math.round(sDispH * s));
+        Bitmap full = grab(fw, fh);
+        long now = System.currentTimeMillis();
+        if (fw >= 960) { sVisible = detect(full); sVisAt = now; }
+        else if (now - sVisAt > 700) {   // ภาพเล็กเกินจะตรวจ → จับ 960×540 แยกทุก ~0.7 วิ
+            Bitmap d = grab(960, 960 * sDispH / sDispW);
+            sVisible = detect(d);
+            d.recycle();
+            sVisAt = now;
+        }
+        int x = (int) Math.round(c[0] * s), y = (int) Math.round(c[1] * s);
+        int w = Math.min(fw - x, (int) Math.round(c[2] * s)), h = Math.min(fh - y, (int) Math.round(c[3] * s));
+        Bitmap b = (x == 0 && y == 0 && w == fw && h == fh) ? full : Bitmap.createBitmap(full, x, y, w, h);
+        ByteArrayOutputStream bo = new ByteArrayOutputStream(64 * 1024);
+        b.compress(Bitmap.CompressFormat.JPEG, Math.max(30, Math.min(95, quality)), bo);
+        if (b != full) b.recycle();
+        full.recycle();
+        return bo.toByteArray();
+    }
+
+    /** ภาพหน้าจอปัจจุบันเป็น JPEG (ตัดตาม view, ย่อกว้างไม่เกิน maxW) · cache สั้น ๆ ให้หลายคนดูพร้อมกันไม่จับซ้ำ */
     static synchronized byte[] snapshot(int maxW, int quality, String view) {
         long now = System.currentTimeMillis();
         String key = maxW + "/" + quality + "/" + view;
-        if (sLastJpeg != null && key.equals(sLastKey) && now - sLastAt < 250) return sLastJpeg;
+        if (sLastJpeg != null && key.equals(sLastKey) && now - sLastAt < 60) return sLastJpeg;
+        if (!sFastBroken) {
+            try {
+                byte[] j = fastJpeg(maxW, quality, view);
+                sMode = "surface";
+                sLastMs = System.currentTimeMillis() - now;
+                sLastJpeg = j; sLastKey = key; sLastAt = System.currentTimeMillis();
+                return j;
+            } catch (Throwable t) {
+                Throwable c = t instanceof java.lang.reflect.InvocationTargetException ? t.getCause() : t;
+                Log.w(TAG, "SurfaceControl.screenshot ใช้ไม่ได้ → ใช้ screencap แทน: " + c);
+                sFastBroken = true;
+            }
+        }
+        sMode = "screencap";
+        byte[] j = viaScreencap(maxW, quality, view, key);
+        sLastMs = System.currentTimeMillis() - now;
+        return j;
+    }
+
+    private static byte[] viaScreencap(int maxW, int quality, String view, String key) {
         Process p = null;
         try {
             p = Runtime.getRuntime().exec(new String[]{"/system/bin/screencap"});   // raw RGBA เร็วกว่า -p (PNG)

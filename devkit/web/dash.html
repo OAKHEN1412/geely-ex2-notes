@@ -569,7 +569,9 @@ form input{min-width:0}
   };
 
   // ---- จับภาพ/ดูสด/อัด กล้องรอบคัน (จากหน้าจอรถ — docs/19) ----
-  var avmLiveOn = false, avmPoll = null, avmView = 'cam';
+  // ดูสด: เล็ก+เบา (640 px, JPEG 60) แต่ลื่น (10 ภาพ/วิ) · 5 นาทีต่อครั้ง
+  var AVM_LIVE = 'fps=10&sec=300&w=640&q=60';
+  var avmLiveT = null, avmLiveOn = false, avmPoll = null, avmView = 'cam';
   try { avmView = localStorage.getItem('ex2avmView') || 'cam'; } catch (e) {}
   document.querySelectorAll('.avm-seg button').forEach(function(b){
     b.setAttribute('aria-pressed', b.dataset.view === avmView ? 'true' : 'false');
@@ -578,7 +580,7 @@ form input{min-width:0}
       try { localStorage.setItem('ex2avmView', avmView); } catch (e) {}
       document.querySelectorAll('.avm-seg button').forEach(function(o){ o.setAttribute('aria-pressed', o === b ? 'true' : 'false'); });
       var img = $('avmImg');   // กำลังดูอยู่ → โหลดมุมใหม่ทันที (ไม่ต้องเปิด 360° ซ้ำ)
-      if (avmLiveOn) avmShow(avmUrl('/api/avm/live', 'fps=2&sec=60&w=960'));
+      if (avmLiveOn) avmShow(avmUrl('/api/avm/live', AVM_LIVE));
       else if (img.getAttribute('src') && img.style.display !== 'none') avmSnapLoad('w=1280');
     };
   });
@@ -642,13 +644,13 @@ form input{min-width:0}
   $('avmLive').onclick = function(){
     if (avmLiveOn) { $('avmImg').removeAttribute('src'); $('avmView').classList.add('hide'); avmStopLive(); return; }
     avmLiveOn = true; $('avmLive').textContent = 'หยุดดู'; $('avmLive').classList.add('on');
-    avmInfo('ดูสด ~2 ภาพ/วิ (60 วิ)');
+    avmInfo('ดูสด (5 นาที)');
     var img = $('avmImg'); img.onload = null;
     avmReady().then(function(ok){
       if (!ok) { avmStopLive(); return; }
-      if (avmLiveOn) avmShow(avmUrl('/api/avm/live', 'open=1&fps=2&sec=60&w=960'));
+      if (avmLiveOn) avmShow(avmUrl('/api/avm/live', 'open=1&' + AVM_LIVE));
     });
-    setTimeout(function(){ if (avmLiveOn) avmStopLive(); }, 61000);
+    clearTimeout(avmLiveT); avmLiveT = setTimeout(function(){ if (avmLiveOn) avmStopLive(); }, 301000);
   };
   $('avmRec').onclick = function(){
     var b = $('avmRec');
