@@ -48,6 +48,10 @@ final class CarCam {
     static final long MAX_BYTES = 8L * 1024 * 1024 * 1024;           // คลิปกล้องติดรถรวมไม่เกิน 8 GB (~6 ชม.)
     static final long SEG_US = 60_000_000L;
     static final String PREF_AUTO = "carcam_auto";
+    /** คลิปปกติ cam_<เวลา>.mp4 · คลิปล็อก (ไม่ถูกลบอัตโนมัติ) cam_<เวลา>_lock.mp4 */
+    static final String CLIP_RE = "cam_[0-9_]+(_lock)?\\.mp4";
+    private static volatile boolean sLockCur, sLockNext;   // ล็อกไฟล์ที่กำลังอัด / ไฟล์ถัดไป (เบรกแรงใกล้ท้ายไฟล์)
+    private static volatile String sLastEvent;
 
     private static Context sApp;
     private static volatile boolean sRun, sRec;
@@ -183,7 +187,9 @@ final class CarCam {
                 long now = System.currentTimeMillis();
                 if (now - lastGear > 1000) {
                     lastGear = now;
-                    sPausedR = gear() == 2;
+                    JSONObject lv = live();
+                    sPausedR = lv != null && lv.optInt("gear", -1) == 2;
+                    if (sRec && lv != null && !lv.isNull("speed")) brakeCheck(lv.optDouble("speed", 0), now);
                     if (!sRec && now - sLastUse > 20000) { Log.i(TAG, "ไม่มีคนใช้ → ปิด"); break; }
                 }
                 if (sPausedR) { Thread.sleep(300); continue; }   // ถอยหลัง: ไม่อ่าน → root ค้างที่ cat → ไม่ dump
@@ -231,6 +237,45 @@ final class CarCam {
             o += n;
         }
         return true;
+    }
+
+    private static double sPrevSpeed = -1;
+    private static long sPrevSpeedAt;
+
+    /** เบรกแรง: ความเร็วลด ≥ 20 กม./ชม. ใน 1 วิ (≈ 0.57 g) → ล็อกคลิปช่วงนั้น (+ไฟล์ก่อนหน้า/ถัดไปถ้าใกล้รอยต่อ) */
+    private static void brakeCheck(double speed, long now) {
+        double prev = sPrevSpeed; long dt = now - sPrevSpeedAt;
+        sPrevSpeed = speed; sPrevSpeedAt = now;
+        if (prev < 0 || dt <= 0 || dt > 1600) return;
+        double drop = (prev - speed) * 1000.0 / dt;   // กม./ชม. ต่อวินาที
+        if (drop < 20) return;
+        long segAgeS = (System.nanoTime() - sSegStartNs) / 1_000_000_000L;
+        sLockCur = true;
+        if (segAgeS > 45) sLockNext = true;            // หลังเหตุการณ์จะไปอยู่ไฟล์ถัดไป
+        if (segAgeS < 20) lockNewestFinished();          // ก่อนเหตุการณ์อยู่ไฟล์ก่อนหน้า
+        sLastEvent = String.format(Locale.US, "เบรกแรง %.0f→%.0f กม./ชม. %s", prev, speed,
+                new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date(now)));
+        Log.i(TAG, sLastEvent + " → ล็อกคลิป");
+    }
+
+    private static void lockNewestFinished() {
+        for (File f : files()) { if (!f.getName().endsWith("_lock.mp4")) setLocked(f, true); return; }
+    }
+
+    /** ล็อก/ปลดล็อกคลิป (เปลี่ยนชื่อ) · คืนไฟล์ใหม่ หรือ null ถ้าไม่สำเร็จ */
+    static File setLocked(File f, boolean lock) {
+        if (f == null) return null;
+        String n = f.getName(), base = n.replace("_lock.mp4", ".mp4").replace(".mp4", "");
+        File to = new File(f.getParentFile(), base + (lock ? "_lock.mp4" : ".mp4"));
+        if (to.equals(f)) return f;
+        return f.renameTo(to) ? to : null;
+    }
+
+    /** ล็อกไฟล์ที่กำลังอัดอยู่ (จะได้ชื่อ _lock ตอนปิดไฟล์) */
+    static boolean lockCurrent() { if (sSegFile == null) return false; sLockCur = true; return true; }
+
+    private static JSONObject live() {
+        try { return new JSONObject(WebDash.liveJson(sApp)); } catch (Throwable t) { return null; }
     }
 
     static int gear() {
@@ -437,7 +482,8 @@ final class CarCam {
         try { sMux.release(); } catch (Throwable ignored) {}
         sMux = null; sTrack = -1;
         if (sSegFile != null) {
-            File done = new File(sSegFile.getParentFile(), sSegFile.getName().replace(".part", ""));
+            File done = new File(sSegFile.getParentFile(), sSegFile.getName().replace(".mp4.part", sLockCur ? "_lock.mp4" : ".mp4"));
+            sLockCur = sLockNext; sLockNext = false;
             if (ok && sSegFile.length() > 0) sSegFile.renameTo(done); else sSegFile.delete();
             Log.i(TAG, "ปิดไฟล์ " + done.getName() + " ok=" + ok);
             sSegFile = null;
@@ -446,11 +492,11 @@ final class CarCam {
 
     // ---------------- อัตโนมัติ: อัดเมื่อขับ ----------------
 
-    /** เรียกจาก DevService: ถ้าเปิด "อัดอัตโนมัติ" → เกียร์ออกจาก P เริ่มอัด · จอด P นาน 3 นาที → หยุด */
+    /** เรียกจาก DevService: ถ้าเปิด "อัดอัตโนมัติ" → กล้องตัวรถเปิด (ติดเครื่อง) ก็อัด · รถดับ → ปิดไฟล์ */
     static void boot(Context c) {
         sApp = c.getApplicationContext();
         Thread t = new Thread(new Runnable() { public void run() {
-            long parkedSince = 0, lastTry = 0;
+            long offSince = 0, lastTry = 0;
             while (true) {
                 try {
                     Thread.sleep(3000);
@@ -458,15 +504,15 @@ final class CarCam {
                     // ดูสด/ขอภาพแบบไม่อัด แล้วไม่มีใครใช้ 20 วิ → ปิด (เธรดอ่านอาจค้างรอเฟรมตอนกล้องดับ เลยเช็กจากตรงนี้)
                     if (sRun && !sRec && now - sLastUse > 20000) { Log.i(TAG, "ไม่มีคนใช้ → ปิด"); stop(); }
                     if (!prefs(sApp).getBoolean(PREF_AUTO, false)) continue;
-                    int g = gear();
-                    if (g < 0) continue;
-                    if (g != 4) {
-                        parkedSince = 0;
+                    // ผู้ใช้เลือก (2 ธ.ค.): ติดเครื่อง (กล้องตัวรถเปิด) ก็อัด · อัดไปจนรถดับ
+                    if (camOn()) {
+                        offSince = 0;
                         // เปิดไม่ติด (Termux/adb) → ลองใหม่ทุก 60 วิ ไม่ถี่กว่านั้น
                         if ((!sRun || !sRec) && now - lastTry > 60_000) { lastTry = now; start(sApp, true, sFps); }
                     } else if (sRun && sRec) {
-                        if (parkedSince == 0) parkedSince = System.currentTimeMillis();
-                        else if (System.currentTimeMillis() - parkedSince > 180_000) { stop(); parkedSince = 0; }
+                        // รถดับ/หลับ: ปิดไฟล์ให้เรียบร้อย (ไม่งั้นค้างเป็น .part เล่นไม่ได้) · 10 วิ กันกะพริบ
+                        if (offSince == 0) offSince = now;
+                        else if (now - offSince > 10_000) { Log.i(TAG, "กล้องปิด (รถดับ) → ปิดไฟล์"); stop(); offSince = 0; }
                     }
                 } catch (Throwable t) { Log.w(TAG, "auto", t); }
             }
@@ -491,7 +537,7 @@ final class CarCam {
         JSONObject o = new JSONObject();
         try {
             o.put("running", sRun).put("recording", sRun && sRec).put("fps", sFps).put("frames", sFrames)
-             .put("pausedR", sPausedR).put("auto", sApp != null && prefs(sApp).getBoolean(PREF_AUTO, false))
+             .put("pausedR", sPausedR).put("lockCur", sRun && sRec && sLockCur).put("event", sLastEvent).put("auto", sApp != null && prefs(sApp).getBoolean(PREF_AUTO, false))
              .put("camOn", !"0".equals(sysprop("evs.camera.power")));   // รถดับ/หลับ = กล้องปิด ไม่มีภาพ
             if (sLastFrameAt > 0) o.put("lastFrameAgoMs", System.currentTimeMillis() - sLastFrameAt);
             if (sRun && sStartAt > 0 && sFrames > 0) o.put("realFps", Math.round(sFrames * 10000.0 / Math.max(1, System.currentTimeMillis() - sStartAt)) / 10.0);
@@ -505,7 +551,7 @@ final class CarCam {
         File[] all = dir().listFiles();
         if (all == null) return new File[0];
         java.util.ArrayList<File> l = new java.util.ArrayList<File>();
-        for (File f : all) if (f.isFile() && f.getName().matches("cam_[0-9_]+\\.mp4")) l.add(f);
+        for (File f : all) if (f.isFile() && f.getName().matches(CLIP_RE)) l.add(f);
         File[] fs = l.toArray(new File[0]);
         Arrays.sort(fs, new Comparator<File>() { public int compare(File a, File b) { return Long.compare(b.lastModified(), a.lastModified()); } });
         return fs;
@@ -516,14 +562,14 @@ final class CarCam {
         try {
             JSONArray a = new JSONArray();
             long total = 0;
-            for (File f : files()) { a.put(new JSONObject().put("f", f.getName()).put("size", f.length()).put("at", f.lastModified())); total += f.length(); }
+            for (File f : files()) { a.put(new JSONObject().put("f", f.getName()).put("size", f.length()).put("at", f.lastModified()).put("locked", f.getName().endsWith("_lock.mp4"))); total += f.length(); }
             o.put("clips", a).put("total", total).put("max", MAX_BYTES);
         } catch (Throwable ignored) {}
         return o;
     }
 
     static File clip(String name) {
-        if (name == null || !name.matches("cam_[0-9_]+\\.mp4")) return null;
+        if (name == null || !name.matches(CLIP_RE)) return null;
         File f = new File(dir(), name);
         return f.isFile() ? f : null;
     }
@@ -532,6 +578,10 @@ final class CarCam {
         File[] fs = files();
         long total = 0;
         for (File f : fs) total += f.length();
-        for (int i = fs.length - 1; i >= 0 && total > MAX_BYTES; i--) { total -= fs[i].length(); fs[i].delete(); }
+        // ลบเก่าสุดก่อน ข้ามคลิปที่ล็อก (ล็อกไว้ = ผู้ใช้/เบรกแรงสั่งเก็บ)
+        for (int i = fs.length - 1; i >= 0 && total > MAX_BYTES; i--) {
+            if (fs[i].getName().endsWith("_lock.mp4")) continue;
+            total -= fs[i].length(); fs[i].delete();
+        }
     }
 }

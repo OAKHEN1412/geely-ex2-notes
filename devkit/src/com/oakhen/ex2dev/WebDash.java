@@ -885,6 +885,14 @@ final class WebDash {
             json(out, 200, CarCam.status().toString());
             return;
         }
+        if (post && p.equals("/api/cam/lock")) {   // ล็อก = ไม่ถูกลบอัตโนมัติ · f=current = ไฟล์ที่กำลังอัด
+            String f = String.valueOf(r.form.get("f"));
+            boolean on = !"0".equals(String.valueOf(r.form.get("on")));
+            boolean ok = "current".equals(f) ? CarCam.lockCurrent() : CarCam.setLocked(CarCam.clip(f), on) != null;
+            if (!ok) { json(out, 404, "{\"error\":\"not_found\"}"); return; }
+            json(out, 200, CarCam.clips().toString());
+            return;
+        }
         if (post && p.equals("/api/cam/tg")) {   // ถ่ายแล้วส่งเข้า Telegram (use case 1 ของ Fable)
             String v = "grid", fv = r.form.get("view");
             for (String c : CarCam.CAMS) if (c.equals(fv)) v = c;
@@ -939,6 +947,7 @@ final class WebDash {
         }
         if (post && p.equals("/api/cam/del")) {
             File f = CarCam.clip(String.valueOf(r.form.get("f")));
+            if (f != null && f.getName().endsWith("_lock.mp4")) { json(out, 409, "{\"error\":\"locked\"}"); return; }   // ปลดล็อกก่อน
             boolean ok = f != null && f.delete();
             json(out, ok ? 200 : 404, CarCam.clips().toString());
             return;

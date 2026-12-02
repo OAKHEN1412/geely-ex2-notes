@@ -281,12 +281,13 @@ form input{min-width:0}
       <div class="card">
         <div class="ch"><span class="ic"><svg class="i"><use href="#i-cam"/></svg></span><h2>กล้องติดรถ<small>อัดจากกล้องตัวรถ 4 ตัว · ไม่ขึ้นจอ</small></h2></div>
         <div class="row"><span>สถานะ</span><b id="dcState">–</b></div>
-        <div class="row"><span>อัดอัตโนมัติ <span class="muted">(ออกจากเกียร์ P → อัด · จอด P 3 นาที → หยุด)</span></span><button id="dcAuto" class="tog">–</button></div>
+        <div class="row"><span>อัดอัตโนมัติ <span class="muted">(ติดเครื่อง → อัด · อัดจนรถดับ)</span></span><button id="dcAuto" class="tog">–</button></div>
         <div class="avm-btns dc-btns">
           <button id="dcSnap">ถ่ายภาพ</button>
           <button id="dcLive">ดูสด</button>
           <button id="dcRec">เริ่มอัด</button>
           <button id="dcTg" aria-label="ถ่ายภาพแล้วส่งเข้า Telegram">ส่ง Telegram</button>
+          <button id="dcLockNow" disabled>ล็อกที่กำลังอัด</button>
         </div>
         <div class="avm-seg dc-seg" role="group" aria-label="เลือกกล้อง">
           <button data-dc="grid" aria-pressed="true">4 มุม</button>
@@ -298,7 +299,7 @@ form input{min-width:0}
         <div class="avm-view hide" id="dcView"><img id="dcImg" alt="ภาพจากกล้องตัวรถ"></div>
         <div class="err" id="dcErr" role="status" aria-live="polite"></div>
         <div id="dcClips"></div>
-        <p class="muted">ใช้ได้ทั้งตอนขับ — ไม่แตะหน้าจอรถเลย · ไฟล์ละ 1 นาที (4 มุมในภาพเดียว) เก็บในรถ ลบเก่าอัตโนมัติเมื่อเกิน 8 GB · ถอยเกียร์ R จะหยุดชั่วคราว (ไม่รบกวนกล้องถอย) · รถดับ/หลับ = กล้องปิด ไม่มีภาพ</p>
+        <p class="muted">ใช้ได้ทั้งตอนขับ — ไม่แตะหน้าจอรถเลย · ไฟล์ละ 1 นาที (4 มุมในภาพเดียว) เก็บในรถ ลบเก่าอัตโนมัติเมื่อเกิน 8 GB (ยกเว้นคลิปที่ล็อก 🔒 · เบรกแรงล็อกให้เอง) · ถอยเกียร์ R จะหยุดชั่วคราว (ไม่รบกวนกล้องถอย) · รถดับ/หลับ = กล้องปิด ไม่มีภาพ</p>
       </div>
 
       <div class="card">
@@ -828,6 +829,9 @@ form input{min-width:0}
     }).catch(function(){ $('dcErr').textContent = 'ต่อจอรถไม่ได้'; })
       .then(function(){ b.disabled = false; b.textContent = 'ส่ง Telegram'; });
   };
+  $('dcLockNow').onclick = function(){   // เพิ่งเจอเหตุการณ์ → เก็บไฟล์นาทีนี้ไว้ ไม่ให้ถูกลบทับ
+    api('POST', '/api/cam/lock', 'f=current').then(function(j){ dcLast = null; dcRender(j); }).catch(function(){ $('dcErr').textContent = 'ต่อจอรถไม่ได้'; });
+  };
   $('dcAuto').onclick = function(){
     if (!dcLast) return;
     api('POST', '/api/cam/auto', 'on=' + (dcLast.auto ? 0 : 1)).then(dcRender).catch(function(){ $('dcErr').textContent = 'ต่อจอรถไม่ได้'; });
@@ -840,7 +844,10 @@ form input{min-width:0}
     if (s.pausedR) st += ' · หยุดชั่วคราว (เกียร์ R)';
     else if (s.running && s.camOn === false) st += ' · กล้องปิด (รถดับ)';
     if (s.error) st += ' · ' + s.error;
+    if (s.lockCur) st += ' · 🔒 ไฟล์นี้ล็อกแล้ว';
     $('dcState').textContent = st;
+    if (s.event) $('dcErr').textContent = 'ล่าสุด: ' + s.event + ' (ล็อกคลิปให้แล้ว)';
+    var lc = $('dcLockNow'); lc.disabled = !s.recording || !!s.lockCur; lc.textContent = s.lockCur ? '🔒 ล็อกแล้ว' : 'ล็อกที่กำลังอัด';
     var a = $('dcAuto'); a.textContent = s.auto ? 'เปิด' : 'ปิด'; a.classList.toggle('on', !!s.auto); a.setAttribute('aria-pressed', !!s.auto);
     var r = $('dcRec'); r.textContent = s.recording ? 'หยุดอัด' : 'เริ่มอัด'; r.classList.toggle('on', !!s.recording);
     clearTimeout(dcPoll);
@@ -868,7 +875,12 @@ form input{min-width:0}
         if (del.dataset.sure !== '1') { del.dataset.sure = '1'; del.textContent = 'ยืนยัน?'; setTimeout(function(){ del.dataset.sure = ''; del.textContent = 'ลบ'; }, 3000); return; }
         api('POST', '/api/cam/del', 'f=' + encodeURIComponent(c.f)).then(dcRender).catch(function(){});
       };
-      row.appendChild(name); row.appendChild(play); row.appendChild(dl); row.appendChild(del);
+      var lk = document.createElement('button');   // ล็อก = ไม่ถูกลบอัตโนมัติตอนพื้นที่เต็ม
+      lk.textContent = c.locked ? '🔒' : 'ล็อก'; lk.classList.toggle('on', !!c.locked);
+      lk.setAttribute('aria-label', (c.locked ? 'ปลดล็อกคลิป ' : 'ล็อกคลิป ') + c.f); lk.setAttribute('aria-pressed', !!c.locked);
+      lk.onclick = function(){ api('POST', '/api/cam/lock', 'f=' + encodeURIComponent(c.f) + '&on=' + (c.locked ? 0 : 1)).then(dcRender).catch(function(){}); };
+      if (c.locked) del.disabled = true;   // ปลดล็อกก่อนถึงลบได้
+      row.appendChild(name); row.appendChild(play); row.appendChild(dl); row.appendChild(lk); row.appendChild(del);
       box.appendChild(row);
     });
   }
