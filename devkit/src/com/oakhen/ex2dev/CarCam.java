@@ -53,6 +53,10 @@ final class CarCam {
     private static volatile boolean sRun, sRec;
     private static volatile int sFps = 5;
     private static Thread sThread;
+    private static long sPrRead, sPrReadCpu, sPrEnc, sPrEncCpu;
+    private static CarCamGl sGl;               // แปลงด้วย GPU (ดู CarCamGl) · ใช้เฉพาะในเธรด carcam
+    private static android.view.Surface sInSurf;
+    private static boolean sGlBroken;
     private static java.net.ServerSocket sServer;
     private static volatile java.net.Socket sConn;
     private static volatile String sErr;
@@ -144,17 +148,14 @@ final class CarCam {
                 + "[ -e $F ] || touch $F\n"
                 + "grep -q \" $F \" /proc/mounts || mount --bind $M/f.yuv $F || exit 3\n"
                 + "trap 'setprop $P 0' EXIT\n"
-                + "G=$(( 1000 / FPS - 60 )); [ $G -lt 0 ] && G=0\n"
-                + "S=$(( G / 1000 )).$(printf %03d $(( G % 1000 )))\n"
                 + "{ echo $KEY\n"
                 + "  while :; do\n"
-                + "    [ \"$(getprop service.instantcam.running)\" = 0 ] && { sleep 2; continue; }\n"   // รถหลับ กล้องดับ → รอเงียบ ๆ
+                + "    [ \"$(getprop evs.camera.power)\" = 0 ] && { sleep 2; continue; }\n"   // รถหลับ กล้องดับ → รอเงียบ ๆ
                 + "    setprop $P 1; i=0\n"
                 + "    while [ \"$(getprop $P)\" = 1 ]; do i=$((i+1)); [ $i -gt 150 ] && break; done\n"
                 + "    if [ $i -gt 150 ]; then setprop $P 0; sleep 1; continue; fi\n"
                 + "    sleep 0.02\n"
                 + "    cat $M/f.yuv || break\n"
-                + "    sleep $S\n"
                 + "  done; } | toybox nc 127.0.0.1 $PORT\n";
         FileOutputStream o = new FileOutputStream(sh);
         o.write(s.getBytes("UTF-8"));
@@ -167,7 +168,7 @@ final class CarCam {
     private static void loop(java.net.ServerSocket ss, String secret) {
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
         byte[] buf = new byte[FRAME];
-        long lastGear = 0;
+        long lastGear = 0, nextAt = 0;
         InputStream in = null;
         try {
             java.net.Socket c = ss.accept();   // รอสคริปต์ root ต่อเข้ามา (≤ 20 วิ)
@@ -186,15 +187,27 @@ final class CarCam {
                     if (!sRec && now - sLastUse > 20000) { Log.i(TAG, "ไม่มีคนใช้ → ปิด"); break; }
                 }
                 if (sPausedR) { Thread.sleep(300); continue; }   // ถอยหลัง: ไม่อ่าน → root ค้างที่ cat → ไม่ dump
+                // คุมจังหวะฝั่งแอป: ยังไม่ถึงเวลาเฟรมถัดไป → ยังไม่อ่าน (สคริปต์ root ค้างที่ cat เอง ไม่ dump ถี่เกิน)
+                long wait = nextAt - System.currentTimeMillis();
+                if (wait > 0) Thread.sleep(wait);
+                nextAt = Math.max(nextAt + 1000 / sFps, System.currentTimeMillis());
+                long r0 = System.nanoTime(), c0 = android.os.SystemClock.currentThreadTimeMillis();
                 if (!readFully(in, buf)) { if (sRun) sErr = "สตรีมจบ"; break; }
                 long tNs = System.nanoTime();
+                sPrRead += tNs - r0; sPrReadCpu += android.os.SystemClock.currentThreadTimeMillis() - c0;
                 synchronized (LOCK) {
                     byte[] t = sLatest.length == FRAME ? sLatest : new byte[FRAME];
                     sLatest = buf; sLatestAt = System.currentTimeMillis();
                     buf = t;
                 }
                 sFrames++; sLastFrameAt = System.currentTimeMillis();
+                long e0 = System.nanoTime(), ec0 = android.os.SystemClock.currentThreadTimeMillis();
                 if (sRec) encode(tNs); else endSegment();
+                sPrEnc += System.nanoTime() - e0; sPrEncCpu += android.os.SystemClock.currentThreadTimeMillis() - ec0;
+                if (sFrames % 25 == 0) {   // วัดว่าเวลาไปหมดที่ไหน (อ่านเฟรม vs แปลง+เข้ารหัส)
+                    Log.i(TAG, "prof/25f read " + sPrRead / 25_000_000 + "ms (cpu " + sPrReadCpu / 25 + ") · conv+enc " + sPrEnc / 25_000_000 + "ms (cpu " + sPrEncCpu / 25 + ")");
+                    sPrRead = sPrReadCpu = sPrEnc = sPrEncCpu = 0;
+                }
             }
         } catch (java.net.SocketTimeoutException e) {
             sErr = "สคริปต์ root ไม่ต่อเข้ามา (Termux/adb?)";
@@ -313,6 +326,11 @@ final class CarCam {
         if (sCodec == null) beginSegment(tNs);
         byte[] raw;
         synchronized (LOCK) { raw = sLatest; }
+        if (sGl != null) {   // ทาง GPU: อัปโหลดเฟรมดิบ → shader วาดตาราง 2×2 ลง Surface ของ encoder
+            sGl.draw(ByteBuffer.wrap(raw), tNs - sSegStartNs);
+            drain(false);
+            return;
+        }
         if (sNv == null) sNv = new byte[OW * OH * 3 / 2];
         toNv(raw, GRID, 2, CW, CH, false, sNv);
         if (sColor == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar) nv12ToI420(sNv);
@@ -347,13 +365,31 @@ final class CarCam {
         sSegStartNs = tNs;
         sSegFile = new File(dir(), "cam_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date()) + ".mp4.part");
         sCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
-        sColor = pickColor(sCodec);
+        boolean gl = !sGlBroken;
+        sColor = gl ? MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface : pickColor(sCodec);
         MediaFormat f = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, OW, OH);
         f.setInteger(MediaFormat.KEY_COLOR_FORMAT, sColor);
         f.setInteger(MediaFormat.KEY_BIT_RATE, 3_000_000);
         f.setInteger(MediaFormat.KEY_FRAME_RATE, sFps);
         f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2);
         sCodec.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+        if (gl) {
+            try {
+                sInSurf = sCodec.createInputSurface();
+                sGl = new CarCamGl(sInSurf, OW, OH);
+            } catch (Throwable t) {   // GPU ใช้ไม่ได้ → กลับไปทาง CPU (ช้า แต่ใช้ได้)
+                Log.w(TAG, "GL ใช้ไม่ได้ → แปลงด้วย CPU: " + t);
+                sGlBroken = true;
+                if (sGl != null) sGl.release();
+                sGl = null;
+                if (sInSurf != null) sInSurf.release();
+                sInSurf = null;
+                sCodec.release();
+                sCodec = null;
+                beginSegment(tNs);
+                return;
+            }
+        }
         sCodec.start();
         sMux = new MediaMuxer(sSegFile.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
         sTrack = -1;
@@ -384,10 +420,15 @@ final class CarCam {
     private static void endSegment() {
         if (sCodec == null) return;
         try {
-            int ix = sCodec.dequeueInputBuffer(200_000);
-            if (ix >= 0) sCodec.queueInputBuffer(ix, 0, 0, (System.nanoTime() - sSegStartNs) / 1000, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+            if (sGl != null) sCodec.signalEndOfInputStream();
+            else {
+                int ix = sCodec.dequeueInputBuffer(200_000);
+                if (ix >= 0) sCodec.queueInputBuffer(ix, 0, 0, (System.nanoTime() - sSegStartNs) / 1000, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+            }
             drain(true);
         } catch (Throwable t) { Log.w(TAG, "endSegment drain: " + t); }
+        if (sGl != null) { sGl.release(); sGl = null; }
+        if (sInSurf != null) { sInSurf.release(); sInSurf = null; }
         try { sCodec.stop(); } catch (Throwable ignored) {}
         try { sCodec.release(); } catch (Throwable ignored) {}
         sCodec = null;
@@ -443,15 +484,15 @@ final class CarCam {
         } catch (Throwable t) { return ""; }
     }
 
-    /** กล้องตัวรถเปิดอยู่ไหม (รถดับ/หลับ → MCU สั่งปิด, LiteCameraDevice ตั้ง service.instantcam.running=0) */
-    static boolean camOn() { return !"0".equals(sysprop("service.instantcam.running")); }
+    /** กล้องตัวรถเปิดอยู่ไหม (รถดับ/หลับ → MCU สั่งปิด, evsapp ขอปิดกล้อง → evs.camera.power=0 (instantcam.running ใช้ไม่ได้ เป็น 0 แม้กล้องทำงาน)) */
+    static boolean camOn() { return !"0".equals(sysprop("evs.camera.power")); }
 
     static JSONObject status() {
         JSONObject o = new JSONObject();
         try {
             o.put("running", sRun).put("recording", sRun && sRec).put("fps", sFps).put("frames", sFrames)
              .put("pausedR", sPausedR).put("auto", sApp != null && prefs(sApp).getBoolean(PREF_AUTO, false))
-             .put("camOn", !"0".equals(sysprop("service.instantcam.running")));   // รถดับ/หลับ = กล้องปิด ไม่มีภาพ
+             .put("camOn", !"0".equals(sysprop("evs.camera.power")));   // รถดับ/หลับ = กล้องปิด ไม่มีภาพ
             if (sLastFrameAt > 0) o.put("lastFrameAgoMs", System.currentTimeMillis() - sLastFrameAt);
             if (sRun && sStartAt > 0 && sFrames > 0) o.put("realFps", Math.round(sFrames * 10000.0 / Math.max(1, System.currentTimeMillis() - sStartAt)) / 10.0);
             if (sSegFile != null) o.put("file", sSegFile.getName().replace(".part", ""));
