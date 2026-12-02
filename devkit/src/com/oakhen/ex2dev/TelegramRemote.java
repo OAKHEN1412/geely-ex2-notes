@@ -204,6 +204,14 @@ final class TelegramRemote {
             case "/start": case "/help": case "help": case "ช่วย": reply = help(); break;
             case "/status": case "สถานะ": reply = status(app); break;
             case "/charger": case "ที่ชาร์จ": reply = charger(app); break;
+            case "/cam": case "กล้อง": case "รูป": {   // ภาพรอบรถจากกล้องตัวรถ (ไม่ขึ้นจอรถ) — ส่งรูปเอง ตอบข้อความเฉพาะตอนพลาด
+                String v = arg.equals("หน้า") || arg.equals("front") ? "front" : arg.equals("หลัง") || arg.equals("rear") ? "rear"
+                        : arg.equals("ซ้าย") || arg.equals("left") ? "left" : arg.equals("ขวา") || arg.equals("right") ? "right" : "grid";
+                String e = ageS > STALE_CMD_S ? "⏱ คำสั่งค้างมา " + ageS / 60 + " นาที — ไม่ถ่าย (ส่งใหม่ได้)" : CarCam.sendTelegram(app, v);
+                if (e == null) return;
+                reply = "📷 " + e;
+                break;
+            }
             case "/ac": case "/temp": case "/fan":
                 reply = ageS < -60 ? "⏱ นาฬิการถไม่ตรง (ต่างจาก Telegram " + (-ageS) + " วิ) — ไม่สั่งแอร์ เพื่อความปลอดภัย"
                         : ageS > STALE_CMD_S ? "⏱ คำสั่งนี้ค้างมา " + ageS / 60 + " นาที (รถออฟไลน์?) — ไม่ทำ เพื่อความปลอดภัย ส่งใหม่อีกครั้งได้"
@@ -222,7 +230,8 @@ final class TelegramRemote {
                 + "/temp 24 — ตั้งอุณหภูมิ (16–32 °C)\n"
                 + "/fan 3 — ระดับพัดลม (1–7)\n"
                 + "/charger — ที่ชาร์จใกล้รถ (ลิงก์ Google Maps)\n"
-                + "ใช้ได้เมื่อจอรถเปิด/ตื่นและมีเน็ต · สั่งได้เฉพาะแอร์";
+                + "/cam — ภาพรอบรถ 4 มุมจากกล้องตัวรถ (/cam หน้า | หลัง | ซ้าย | ขวา)\n"
+                + "ใช้ได้เมื่อจอรถเปิด/ตื่นและมีเน็ต (กล้องต้องรถไม่หลับ) · สั่งได้เฉพาะแอร์";
     }
 
     private interface Job { String run(); }

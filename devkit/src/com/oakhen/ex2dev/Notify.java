@@ -165,6 +165,22 @@ final class Notify {
         }
     }
 
+    /** ส่งรูปไปห้องที่จับคู่ไว้ · null = สำเร็จ ไม่งั้นข้อความผิดพลาดภาษาไทย */
+    static String sendPhotoNow(Context ctx, byte[] jpeg, String caption) {
+        Context app = ctx.getApplicationContext();
+        if (!configured(app)) return "ยังไม่ได้ใส่ bot token";
+        if (chatId(app) == 0) return "ยังไม่ได้จับคู่ chat (ส่ง /start ให้บอท แล้วกด “ตรวจหา chat”)";
+        try {
+            TelegramBot.sendPhoto(token(app), chatId(app), jpeg, caption);
+            Prefs.of(app).edit().putLong(K_LAST_SENT, System.currentTimeMillis()).remove(K_LAST_ERR).apply();
+            return null;
+        } catch (TelegramBot.TgError e) {
+            return friendly(e);
+        } catch (Throwable e) {
+            return "ต่อ Telegram ไม่ได้ (เน็ตรถ?) · " + e.getMessage();
+        }
+    }
+
     static String friendly(TelegramBot.TgError e) {
         String d = String.valueOf(e.getMessage());
         if (e.code == 401 || e.code == 404) return "bot token ไม่ถูกต้องหรือถูกยกเลิก (สร้างใหม่ใน @BotFather)";

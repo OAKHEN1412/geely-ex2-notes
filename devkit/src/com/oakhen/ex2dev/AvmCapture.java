@@ -101,6 +101,7 @@ public class AvmCapture {
     // ทางนี้ขอภาพขนาดที่ต้องการตรง ๆ (เช่น 640 px) · ต้องเป็น uid system (เราเป็น) · ใช้ไม่ได้ → ถอยไป screencap
     private static java.lang.reflect.Method sShot;
     private static volatile boolean sFastBroken;
+    private static long sFastBrokenAt;
     static volatile String sMode = "?";
     static volatile long sLastMs;
     private static int sDispW = 1920, sDispH = 1080;
@@ -187,9 +188,11 @@ public class AvmCapture {
 
     /** ภาพหน้าจอปัจจุบันเป็น JPEG (ตัดตาม view, ย่อกว้างไม่เกิน maxW) · cache สั้น ๆ ให้หลายคนดูพร้อมกันไม่จับซ้ำ */
     static synchronized byte[] snapshot(int maxW, int quality, String view) {
+        maxW = Math.max(64, Math.min(1920, maxW));   // Fable M3: w แปลก ๆ (เช่น w=1) เคยทำทางเร็วพังถาวร
         long now = System.currentTimeMillis();
         String key = maxW + "/" + quality + "/" + view;
         if (sLastJpeg != null && key.equals(sLastKey) && now - sLastAt < 60) return sLastJpeg;
+        if (sFastBroken && now - sFastBrokenAt > 600_000) sFastBroken = false;   // ไม่ล็อกถาวร: ลองทางเร็วใหม่ทุก 10 นาที
         if (!sFastBroken) {
             try {
                 byte[] j = fastJpeg(maxW, quality, view);
@@ -200,7 +203,7 @@ public class AvmCapture {
             } catch (Throwable t) {
                 Throwable c = t instanceof java.lang.reflect.InvocationTargetException ? t.getCause() : t;
                 Log.w(TAG, "SurfaceControl.screenshot ใช้ไม่ได้ → ใช้ screencap แทน: " + c);
-                sFastBroken = true;
+                sFastBroken = true; sFastBrokenAt = now;
             }
         }
         sMode = "screencap";
@@ -333,7 +336,8 @@ public class AvmCapture {
         File[] all = DIR.listFiles();
         if (all == null) return new File[0];
         java.util.ArrayList<File> l = new java.util.ArrayList<File>();
-        for (File f : all) if (f.isFile() && f.getName().endsWith(".mp4")) l.add(f);
+        File rec = recording() ? sRecFile : null;   // Fable M9: ไฟล์ที่กำลังอัด = ยังไม่มี moov → เล่น/โหลดไม่ได้ ไม่แสดง
+        for (File f : all) if (f.isFile() && f.getName().endsWith(".mp4") && !f.equals(rec)) l.add(f);
         File[] fs = l.toArray(new File[0]);
         Arrays.sort(fs, new Comparator<File>() {
             public int compare(File a, File b) { return Long.compare(b.lastModified(), a.lastModified()); }
@@ -358,6 +362,7 @@ public class AvmCapture {
     static File clip(String name) {
         if (name == null || !name.matches("avm_[0-9_]+\\.mp4")) return null;
         File f = new File(DIR, name);
+        if (recording() && f.equals(sRecFile)) return null;   // ยังอัดอยู่ (กันโหลด/ลบไฟล์ครึ่ง ๆ)
         return f.isFile() ? f : null;
     }
 

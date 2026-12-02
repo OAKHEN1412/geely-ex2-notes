@@ -76,7 +76,11 @@ final class WebDash {
             ss.setReuseAddress(true);
             ss.bind(new InetSocketAddress(PORT), 16);
             sServer = ss;
-            sPool = Executors.newFixedThreadPool(5);   // 5: เผื่อสายดูกล้องสด (MJPEG) ถือ thread ไว้ 1 สาย
+            // Fable H4: เดิม 5 thread ตายตัว → คนต่อค้าง/ดูสดหลายสายกินหมด คำสั่งอื่นรอ
+            // ตอนนี้: 4 thread ประจำ ขยายได้ถึง 16 (ไม่มีคิว — เต็มแล้วปฏิเสธทันทีแทนการรอ) + watchdog ตัดสายที่เขียนค้าง
+            sPool = new java.util.concurrent.ThreadPoolExecutor(4, 16, 30, TimeUnit.SECONDS,
+                    new java.util.concurrent.SynchronousQueue<Runnable>());
+            startWatchdog();
             Thread t = new Thread(new Runnable() {
                 public void run() {
                     while (!ss.isClosed()) {
@@ -308,10 +312,41 @@ final class WebDash {
         Map<String, String> form = new HashMap<String, String>();
     }
 
+    // ---- watchdog: Java socket ไม่มี write timeout → ผู้รับไม่อ่าน (มือถือหลุดสัญญาณ/จงใจค้าง) = thread ค้างตลอดไป ----
+    private static final java.util.concurrent.ConcurrentHashMap<Socket, WatchedOut> sActive = new java.util.concurrent.ConcurrentHashMap<Socket, WatchedOut>();
+    private static final long WRITE_STALL_MS = 20000, HEAD_DEADLINE_MS = 5000;
+    private static Thread sWatchdog;
+
+    /** นับเวลาที่ write() ค้างอยู่ (0 = ไม่ได้เขียน) · ต้อง override write(byte[],int,int) ไม่งั้น FilterOutputStream เขียนทีละ byte */
+    static final class WatchedOut extends java.io.FilterOutputStream {
+        volatile long writingSince;
+        WatchedOut(OutputStream o) { super(o); }
+        @Override public void write(int b) throws java.io.IOException { writingSince = System.currentTimeMillis(); try { out.write(b); } finally { writingSince = 0; } }
+        @Override public void write(byte[] b, int off, int len) throws java.io.IOException { writingSince = System.currentTimeMillis(); try { out.write(b, off, len); } finally { writingSince = 0; } }
+        @Override public void flush() throws java.io.IOException { writingSince = System.currentTimeMillis(); try { out.flush(); } finally { writingSince = 0; } }
+    }
+
+    private static synchronized void startWatchdog() {
+        if (sWatchdog != null && sWatchdog.isAlive()) return;
+        sWatchdog = new Thread(new Runnable() { public void run() {
+            while (true) {
+                try { Thread.sleep(5000); } catch (InterruptedException e) { return; }
+                long now = System.currentTimeMillis();
+                for (Map.Entry<Socket, WatchedOut> e : sActive.entrySet()) {
+                    long w = e.getValue().writingSince;
+                    if (w > 0 && now - w > WRITE_STALL_MS) { Log.w(TAG, "ตัดสายที่เขียนค้าง " + (now - w) + " ms"); closeQuiet(e.getKey()); }
+                }
+            }
+        } }, "ex2-web-watchdog");
+        sWatchdog.setDaemon(true);
+        sWatchdog.start();
+    }
+
     private static void handle(Socket s, boolean remote) {
         try {
             InputStream in = s.getInputStream();
-            OutputStream out = s.getOutputStream();
+            WatchedOut out = new WatchedOut(s.getOutputStream());
+            sActive.put(s, out);
             Req r = parse(in);
             if (r == null) { send(out, 400, "text/plain", "bad request".getBytes("UTF-8"), null); return; }
             r.local = !remote && s.getInetAddress().isLoopbackAddress() && s.getLocalAddress().isLoopbackAddress();
@@ -321,17 +356,19 @@ final class WebDash {
         } catch (Throwable e) {
             Log.w(TAG, "handle: " + e);
         } finally {
+            sActive.remove(s);
             closeQuiet(s);
         }
     }
 
-    /** อ่าน request แบบจำกัดขนาด: หัว ≤ 8 KB, body ≤ 8 KB */
+    /** อ่าน request แบบจำกัดขนาด: หัว ≤ 8 KB, body ≤ 8 KB · ทั้งหัวต้องมาครบใน 5 วิ (กันส่งทีละ byte ถือ thread ไว้) */
     private static Req parse(InputStream in) throws Exception {
         ByteArrayOutputStream head = new ByteArrayOutputStream();
         int c, state = 0;
+        long deadline = System.currentTimeMillis() + HEAD_DEADLINE_MS;
         while ((c = in.read()) != -1) {
             head.write(c);
-            if (head.size() > 8192) return null;
+            if (head.size() > 8192 || System.currentTimeMillis() > deadline) return null;
             state = (c == '\r' && (state == 0 || state == 2)) ? state + 1 : (c == '\n' && (state == 1 || state == 3)) ? state + 1 : 0;
             if (state == 4) break;
         }
@@ -716,8 +753,10 @@ final class WebDash {
         int tid = android.os.Process.myTid(), old = android.os.Process.getThreadPriority(tid);
         try {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+            sCors.set(Boolean.TRUE);   // แอป iPhone โหลดภาพข้าม origin → error ต้องมี CORS ด้วย ไม่งั้นอ่านข้อความผิดพลาดไม่ได้ (Fable M7)
             avmRoute(r, p, out);
         } finally {
+            sCors.remove();
             try { android.os.Process.setThreadPriority(old); } catch (Throwable ignored) {}   // thread ใน pool ใช้ซ้ำกับคำสั่งอื่น
         }
     }
@@ -804,8 +843,10 @@ final class WebDash {
         int tid = android.os.Process.myTid(), old = android.os.Process.getThreadPriority(tid);
         try {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+            sCors.set(Boolean.TRUE);   // แอป iPhone โหลดภาพข้าม origin → error ต้องมี CORS ด้วย ไม่งั้นอ่านข้อความผิดพลาดไม่ได้ (Fable M7)
             camRoute(r, p, out);
         } finally {
+            sCors.remove();
             try { android.os.Process.setThreadPriority(old); } catch (Throwable ignored) {}
         }
     }
@@ -842,6 +883,13 @@ final class WebDash {
         if (post && p.equals("/api/cam/stop")) {
             if ("1".equals(String.valueOf(r.form.get("recOnly")))) CarCam.stopRec(); else CarCam.stop();
             json(out, 200, CarCam.status().toString());
+            return;
+        }
+        if (post && p.equals("/api/cam/tg")) {   // ถ่ายแล้วส่งเข้า Telegram (use case 1 ของ Fable)
+            String v = "grid", fv = r.form.get("view");
+            for (String c : CarCam.CAMS) if (c.equals(fv)) v = c;
+            String err = CarCam.sendTelegram(sApp, v);
+            json(out, err == null ? 200 : 503, err == null ? "{\"ok\":true}" : new org.json.JSONObject().put("error", "tg").put("message", err).toString());
             return;
         }
         if (post && p.equals("/api/cam/auto")) {
@@ -991,9 +1039,12 @@ final class WebDash {
         send(out, code, "application/json; charset=utf-8", body.getBytes("UTF-8"), null);
     }
 
+    private static final ThreadLocal<Boolean> sCors = new ThreadLocal<Boolean>();
+
     private static void send(OutputStream out, int code, String type, byte[] body, String disposition) throws Exception {
         String reason = code == 200 ? "OK" : code == 401 ? "Unauthorized" : code == 403 ? "Forbidden" : code == 404 ? "Not Found"
-                : code == 429 ? "Too Many Requests" : "Bad Request";
+                : code == 409 ? "Conflict" : code == 429 ? "Too Many Requests" : code == 500 ? "Internal Server Error"
+                : code == 503 ? "Service Unavailable" : "Bad Request";
         StringBuilder h = new StringBuilder();
         h.append("HTTP/1.1 ").append(code).append(' ').append(reason).append("\r\n");
         h.append("Content-Type: ").append(type).append("\r\n");
@@ -1002,6 +1053,7 @@ final class WebDash {
         h.append("X-Content-Type-Options: nosniff\r\n");
         h.append("X-Frame-Options: DENY\r\n");
         h.append("Referrer-Policy: no-referrer\r\n");
+        if (Boolean.TRUE.equals(sCors.get())) h.append("Access-Control-Allow-Origin: *\r\n");
         if (disposition != null) h.append("Content-Disposition: ").append(disposition).append("\r\n");
         h.append("Connection: close\r\n\r\n");
         out.write(h.toString().getBytes("UTF-8"));

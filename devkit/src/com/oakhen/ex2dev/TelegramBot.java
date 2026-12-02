@@ -57,6 +57,24 @@ final class TelegramBot {
      * holder[0] = connection ปัจจุบัน (ให้เธรดอื่น disconnect() ตัด long-poll ได้) — ส่ง null ถ้าไม่ใช้
      */
     static JSONObject call(String token, String method, String form, int readTimeoutMs, HttpURLConnection[] holder) throws Exception {
+        return call(token, method, (form == null ? "" : form).getBytes("UTF-8"),
+                "application/x-www-form-urlencoded; charset=utf-8", readTimeoutMs, holder);
+    }
+
+    /** ส่งรูป JPEG (multipart/form-data) พร้อมคำบรรยาย ≤ 1000 ตัวอักษร */
+    static void sendPhoto(String token, long chatId, byte[] jpeg, String caption) throws Exception {
+        String bd = "ex2b" + Long.toHexString(System.nanoTime());
+        ByteArrayOutputStream b = new ByteArrayOutputStream(jpeg.length + 1024);
+        String cap = caption == null ? "" : caption.length() > 1000 ? caption.substring(0, 990) + "…" : caption;
+        b.write(("--" + bd + "\r\nContent-Disposition: form-data; name=\"chat_id\"\r\n\r\n" + chatId + "\r\n").getBytes("UTF-8"));
+        if (!cap.isEmpty()) b.write(("--" + bd + "\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\n" + cap + "\r\n").getBytes("UTF-8"));
+        b.write(("--" + bd + "\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"ex2.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n").getBytes("UTF-8"));
+        b.write(jpeg);
+        b.write(("\r\n--" + bd + "--\r\n").getBytes("UTF-8"));
+        call(token, "sendPhoto", b.toByteArray(), "multipart/form-data; boundary=" + bd, 60000, null);
+    }
+
+    private static JSONObject call(String token, String method, byte[] b, String ctype, int readTimeoutMs, HttpURLConnection[] holder) throws Exception {
         if (!validToken(token)) throw new TgError(401, "ยังไม่ได้ตั้ง bot token", 0);
         HttpURLConnection c = null;
         try {
@@ -68,8 +86,7 @@ final class TelegramBot {
             c.setDoOutput(true);
             c.setUseCaches(false);
             c.setRequestProperty("User-Agent", UA);
-            c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=utf-8");
-            byte[] b = (form == null ? "" : form).getBytes("UTF-8");
+            c.setRequestProperty("Content-Type", ctype);
             c.setFixedLengthStreamingMode(b.length);
             OutputStream o = c.getOutputStream(); o.write(b); o.close();
             int code = c.getResponseCode();

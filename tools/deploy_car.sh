@@ -33,11 +33,12 @@ if [ -z "$FORCE" ]; then
   "$ADB" -s "$DEV" forward tcp:18099 tcp:8088 >/dev/null 2>&1 || true
   LIVE=$(curl -s -m 8 -H "x-token: $TOKL" http://127.0.0.1:18099/api/live 2>/dev/null || true)
   SPD=$(echo "$LIVE" | sed -n 's/.*"speed":\([0-9.]*\).*/\1/p'); GEAR=$(echo "$LIVE" | sed -n 's/.*"gear":\([0-9]*\).*/\1/p')
-  if [ -n "$SPD" ] && { awk "BEGIN{exit !($SPD > 1)}" || [ "$GEAR" = "8" ] || [ "$GEAR" = "2" ]; }; then
-    echo "!!! รถกำลังวิ่ง/อยู่เกียร์ D,R (speed=$SPD gear=$GEAR) — ไม่ลงแอปตอนนี้ (ลงแอป = แอปรีสตาร์ท) · บังคับ: FORCE=1"
+  # fail-closed (Fable M8): ต้องอ่านได้ว่า "จอด P ความเร็ว < 1" เท่านั้น · อ่านไม่ได้ (แอปล่ม/ต่อไม่ได้) → ไม่ลง ต้อง FORCE=1
+  if [ -z "$SPD" ] || [ "$GEAR" != "4" ] || awk "BEGIN{exit !($SPD >= 1)}"; then
+    echo "!!! ไม่ได้ยืนยันว่าจอด P (speed=${SPD:-?} gear=${GEAR:-?}) — ไม่ลงแอปตอนนี้ (ลงแอป = แอปรีสตาร์ท)"
+    echo "    ถ้าแน่ใจว่ารถจอดอยู่ (เช่น แอปล่มจนอ่านค่าไม่ได้): FORCE=1 bash tools/deploy_car.sh ..."
     exit 2
   fi
-  [ -z "$SPD" ] && echo "    (อ่านความเร็วไม่ได้ — ลงต่อ)"
 fi
 
 echo ">>> ลงแอป ($(du -h "$APK" | cut -f1))"

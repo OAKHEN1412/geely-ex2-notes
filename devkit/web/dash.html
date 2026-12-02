@@ -57,6 +57,7 @@ button:disabled{opacity:.45;cursor:default}
 .avm-seg button{min-height:40px;border:0;background:transparent;font-size:14px}
 .avm-onoff{display:flex;gap:6px}
 .dc-seg{grid-template-columns:repeat(5,1fr)}
+.dc-btns{grid-template-columns:repeat(2,1fr)}
 .avm-cams{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
 .avm-cams button{min-height:44px;font-size:14px;padding:0 4px}
 .avm-seg button[aria-pressed="true"]{background:var(--card,#fff);box-shadow:0 1px 3px rgba(0,0,0,.15)}
@@ -281,10 +282,11 @@ form input{min-width:0}
         <div class="ch"><span class="ic"><svg class="i"><use href="#i-cam"/></svg></span><h2>กล้องติดรถ<small>อัดจากกล้องตัวรถ 4 ตัว · ไม่ขึ้นจอ</small></h2></div>
         <div class="row"><span>สถานะ</span><b id="dcState">–</b></div>
         <div class="row"><span>อัดอัตโนมัติ <span class="muted">(ออกจากเกียร์ P → อัด · จอด P 3 นาที → หยุด)</span></span><button id="dcAuto" class="tog">–</button></div>
-        <div class="avm-btns">
+        <div class="avm-btns dc-btns">
           <button id="dcSnap">ถ่ายภาพ</button>
           <button id="dcLive">ดูสด</button>
           <button id="dcRec">เริ่มอัด</button>
+          <button id="dcTg" aria-label="ถ่ายภาพแล้วส่งเข้า Telegram">ส่ง Telegram</button>
         </div>
         <div class="avm-seg dc-seg" role="group" aria-label="เลือกกล้อง">
           <button data-dc="grid" aria-pressed="true">4 มุม</button>
@@ -818,6 +820,13 @@ form input{min-width:0}
     var p = (dcLast && dcLast.recording) ? api('POST', '/api/cam/stop', 'recOnly=0') : api('POST', '/api/cam/start', 'rec=1&fps=5');
     p.then(function(j){ if (j && j.error) $('dcErr').textContent = dcErrText(j); dcRender(j); })
       .catch(function(){ $('dcErr').textContent = 'ต่อจอรถไม่ได้'; }).then(function(){ b.disabled = false; setTimeout(dcLoad, 4000); });
+  };
+  $('dcTg').onclick = function(){
+    var b = $('dcTg'); b.disabled = true; b.textContent = 'กำลังส่ง…'; $('dcErr').textContent = '';
+    api('POST', '/api/cam/tg', 'view=' + dcCam).then(function(j){
+      $('dcErr').textContent = (j && j.ok) ? '✓ ส่งภาพเข้า Telegram แล้ว' : ((j && j.message) || dcErrText(j));
+    }).catch(function(){ $('dcErr').textContent = 'ต่อจอรถไม่ได้'; })
+      .then(function(){ b.disabled = false; b.textContent = 'ส่ง Telegram'; });
   };
   $('dcAuto').onclick = function(){
     if (!dcLast) return;

@@ -277,6 +277,25 @@ final class CarCam {
     }
 
     /** รอเฟรมแรก (หลัง start) สูงสุด ms */
+    /** ภาพสดหนึ่งภาพ (เปิดตัวรับเฟรมให้ถ้ายังไม่เปิด — ปิดเองเมื่อไม่มีคนใช้ 20 วิ) · null = กล้องปิด/ยังไม่มีเฟรม */
+    static byte[] grab(Context c, String view, int maxW, int q) {
+        if (sApp == null) sApp = c.getApplicationContext();
+        touch();
+        if (!camOn()) return null;
+        if (!sRun) start(sApp, false, 0);
+        return waitFrame(9000) ? jpeg(view, maxW, q) : null;
+    }
+
+    /** ถ่าย 4 มุมส่งเข้า Telegram ห้องที่จับคู่ไว้ · null = สำเร็จ (ใช้จากหน้าเว็บและคำสั่ง /cam) */
+    static String sendTelegram(Context c, String view) {
+        byte[] j = grab(c, view, "grid".equals(view) ? 1536 : 1280, 80);
+        if (j == null) return camOn() ? "ยังไม่ได้ภาพจากกล้อง (Termux/adb บนรถไม่พร้อม?)" : "กล้องปิดอยู่ (รถดับ/หลับ) — ติดเครื่องก่อน";
+        String when = new SimpleDateFormat("d MMM HH:mm", new Locale("th", "TH")).format(new Date());
+        String what = "grid".equals(view) ? "หน้า | หลัง / ซ้าย | ขวา"
+                : "front".equals(view) ? "กล้องหน้า" : "rear".equals(view) ? "กล้องหลัง" : "left".equals(view) ? "กล้องซ้าย" : "กล้องขวา";
+        return Notify.sendPhotoNow(c, j, "📷 รอบรถ " + when + " · " + what);
+    }
+
     static boolean waitFrame(long ms) {
         long end = System.currentTimeMillis() + ms;
         while (System.currentTimeMillis() < end) {
