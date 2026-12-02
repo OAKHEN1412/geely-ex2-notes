@@ -418,6 +418,11 @@ final class WebDash {
             json(out, 200, UsbPower.status(sApp));
             return;
         }
+        if (r.method.equals("POST") && p.equals("/api/camera")) {   // เปิดกล้องรอบคัน 360 บนจอรถ (ปิดที่จอรถเอง)
+            boolean ok = Camera.open360(sApp);
+            json(out, ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"error\":\"camera\"}");
+            return;
+        }
         if (r.method.equals("GET") && p.equals("/api/summary")) {
             try { json(out, 200, ClaudeAgent.tripSummary(sApp)); } catch (Throwable t) { json(out, 500, "{\"error\":\"summary\"}"); }
             return;
