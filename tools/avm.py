@@ -6,13 +6,14 @@
   py tools/avm.py clips                                                       # รายการคลิปบนรถ
   py tools/avm.py pull  [-d clips/]                                           # โหลดคลิปทั้งหมดที่ยังไม่มี
   py tools/avm.py crop  clip.mp4 [--view front|top|cam] [-o out.mp4]          # ตัดแถบบน/เลือกมุม (ffmpeg)
+  py tools/avm.py view  front|rear|3d|2d|rotl|rotr                            # สลับกล้องบนจอรถ (ท่านิ้วให้ evsapp)
 
 ค่าเริ่มต้นต่อผ่าน adb (tailnet) → `adb forward` พอร์ต 8088 แล้วอ่าน local token จาก prefs บนรถเอง
 ใช้ Wi-Fi/รีโมทแทน: --url http://<ip>:8088 --token <token ที่จับคู่แล้ว>
 
 ใช้เป็นไลบรารีก็ได้:  from avm import Car;  for jpg, visible in Car().frames(fps=3): ...
 """
-import argparse, json, os, re, subprocess, sys, time, urllib.parse, urllib.request
+import argparse, json, os, re, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 CAR = os.environ.get("EX2_ADB", "100.76.174.70:5555")
 PREFS = "/data/data/com.geely.ex2.tools/shared_prefs/ex2dev.xml"
@@ -35,7 +36,8 @@ class Car:
     @staticmethod
     def _local_token(adb):
         env = dict(os.environ, MSYS_NO_PATHCONV="1")
-        out = subprocess.run(["adb", "-s", adb, "shell", "cat", PREFS], capture_output=True, text=True, env=env).stdout
+        out = subprocess.run(["adb", "-s", adb, "shell", "cat", PREFS], capture_output=True, text=True,
+                             encoding="utf-8", errors="replace", env=env).stdout
         m = re.search(r'name="web_dash_local_token">([0-9a-f]+)<', out)
         return m.group(1) if m else None
 
@@ -71,6 +73,16 @@ class Car:
                 n = int(hdr.get("content-length", "0"))
                 yield r.read(n), hdr.get("x-avm-visible") == "1"
 
+    def set_view(self, v):
+        """สลับมุมกล้องบนจอรถ: front/rear (2D) · 3d/2d · rotl/rotr (3D หมุนรอบคัน)"""
+        req = urllib.request.Request(f"{self.base}/api/avm/view", data=urllib.parse.urlencode({"v": v}).encode(),
+                                     headers={"X-Token": self.token})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            return json.load(e)
+
     def clips(self):
         req = urllib.request.Request(f"{self.base}/api/avm/clips", headers={"X-Token": self.token})
         with urllib.request.urlopen(req, timeout=15) as r:
@@ -95,7 +107,7 @@ def crop(src, view="cam", out=None):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["snap", "live", "clips", "pull", "crop"])
+    ap.add_argument("cmd", choices=["snap", "live", "clips", "pull", "crop", "view"])
     ap.add_argument("file", nargs="?")
     ap.add_argument("--view", default="cam", choices=["cam", "front", "top", "all"])
     ap.add_argument("--open", action="store_true", help="สั่งเปิดหน้า 360° บนจอรถก่อน (เฉพาะรถจอด/ช้ากว่า 10 กม./ชม.)")
@@ -114,6 +126,11 @@ def main():
         return
 
     car = Car(a.url, a.token)
+    if a.cmd == "view":
+        if a.file not in ("front", "rear", "3d", "2d", "rotl", "rotr"):
+            sys.exit("ระบุมุม: front rear 3d 2d rotl rotr")
+        print(car.set_view(a.file))
+        return
     if a.cmd == "snap":
         jpg, vis = car.snap(a.view, open_=a.open)
         out = a.out or time.strftime(f"avm_%Y%m%d_%H%M%S_{a.view}.jpg")

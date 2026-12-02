@@ -757,6 +757,15 @@ final class WebDash {
             json(out, 200, AvmCapture.clips().toString());
             return;
         }
+        if (post && p.equals("/api/avm/view")) {   // สลับมุมกล้องบนจอรถ (ยิงท่านิ้วให้ evsapp — AvmTouch)
+            if (moving()) { json(out, 409, "{\"error\":\"moving\"}"); return; }
+            if (!"0".equals(String.valueOf(r.form.get("open")))) ensure360();
+            String err = AvmTouch.view(sApp, String.valueOf(r.form.get("v")));
+            if (err != null) { json(out, "bad_view".equals(err) ? 400 : 409, new org.json.JSONObject().put("error", err).toString()); return; }
+            Thread.sleep(400);   // ให้ evsapp วาดมุมใหม่ก่อนตอบ (ภาพถัดไปของผู้ใช้จะเป็นมุมใหม่)
+            json(out, 200, new org.json.JSONObject().put("ok", true).put("mode3d", AvmCapture.is3d() == 1).toString());
+            return;
+        }
         if (get && p.equals("/api/avm/clips")) { json(out, 200, AvmCapture.clips().toString()); return; }
         if (get && p.equals("/api/avm/clip")) {
             File f = AvmCapture.clip(r.query.get("f"));

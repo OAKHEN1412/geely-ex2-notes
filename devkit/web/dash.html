@@ -55,6 +55,8 @@ button:disabled{opacity:.45;cursor:default}
 .avm-view video{width:100%}
 .avm-seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;border-radius:12px;background:var(--sunk);margin-top:6px}
 .avm-seg button{min-height:40px;border:0;background:transparent;font-size:14px}
+.avm-cams{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
+.avm-cams button{min-height:44px;font-size:14px;padding:0 4px}
 .avm-seg button[aria-pressed="true"]{background:var(--card,#fff);box-shadow:0 1px 3px rgba(0,0,0,.15)}
 .clip{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
 .clip span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -256,9 +258,15 @@ form input{min-width:0}
           <button id="avmLive">ดูสด</button>
           <button id="avmRec">อัด 30 วิ</button>
         </div>
-        <div class="avm-seg" role="group" aria-label="มุมภาพ">
-          <button data-view="cam" aria-pressed="true">ทั้งสองมุม</button>
-          <button data-view="front" aria-pressed="false">มุมหน้า</button>
+        <div class="avm-cams" role="group" aria-label="เลือกกล้องบนจอรถ">
+          <button data-cam="front">หน้า</button>
+          <button data-cam="rear">หลัง</button>
+          <button data-cam="rotl" aria-label="3D หมุนซ้าย">3D ⟲</button>
+          <button data-cam="rotr" aria-label="3D หมุนขวา">3D ⟳</button>
+        </div>
+        <div class="avm-seg" role="group" aria-label="ส่วนของภาพที่ส่งมา">
+          <button data-view="cam" aria-pressed="true">ทั้งสองภาพ</button>
+          <button data-view="front" aria-pressed="false">ภาพใหญ่</button>
           <button data-view="top" aria-pressed="false">มุมบน</button>
         </div>
         <div class="avm-view hide" id="avmView"><img id="avmImg" alt="ภาพกล้องรอบคันจากจอรถ"></div>
@@ -591,8 +599,23 @@ form input{min-width:0}
   function avmErr(j){
     var e = j && j.error;
     return e === 'moving' ? 'รถกำลังวิ่ง — ใช้ได้เมื่อช้ากว่า 10 กม./ชม.' : e === 'busy' ? 'กำลังใช้งานอยู่ (มีคนดู/อัดอยู่)'
-      : e === 'screencap' ? 'จับภาพหน้าจอไม่ได้' : e ? ('ผิดพลาด: ' + e) : 'ทำไม่สำเร็จ';
+      : e === 'screencap' ? 'จับภาพหน้าจอไม่ได้' : e === 'not_visible' ? 'จอรถไม่ได้แสดงหน้า 360° — กด "เปิดกล้อง 360°" ก่อน'
+      : e === 'root' ? 'สั่งจอรถไม่ได้ (Termux/adb บนรถไม่พร้อม)' : e ? ('ผิดพลาด: ' + e) : 'ทำไม่สำเร็จ';
   }
+  // เลือกกล้องบนจอรถ: สั่ง evsapp สลับมุมจริง (หน้า/หลัง = 2D · 3D หมุนรอบคัน) แล้วภาพที่ดูอยู่เปลี่ยนตาม
+  document.querySelectorAll('.avm-cams button').forEach(function(b){
+    b.onclick = function(){
+      var all = document.querySelectorAll('.avm-cams button');
+      all.forEach(function(o){ o.disabled = true; });
+      avmInfo('กำลังสลับกล้อง…');
+      api('POST', '/api/avm/view', 'v=' + b.dataset.cam).then(function(j){
+        if (!(j && j.ok)) { $('camErr').textContent = avmErr(j); return; }
+        avmInfo('✓ ' + b.textContent);
+        if (!avmLiveOn) avmSnapLoad('w=1280');   // ดูสดอยู่ → ภาพเปลี่ยนเองในเฟรมถัดไป
+      }).catch(function(){ $('camErr').textContent = 'ต่อจอรถไม่ได้'; })
+        .then(function(){ all.forEach(function(o){ o.disabled = false; }); });
+    };
+  });
   // ในแอป iPhone (window.__ex2bridge) หน้านี้เป็นไฟล์ในเครื่อง และ fetch วิ่งผ่าน native เป็นข้อความ → ภาพ/วิดีโอ
   // ต้องโหลดตรงจากที่อยู่รถที่แอปใช้อยู่ (ถามรถผ่าน /api/avm/base) · เบราว์เซอร์ปกติใช้ path ตรง ๆ ได้เลย
   var avmBase = '', avmBaseP = null;

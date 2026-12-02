@@ -142,6 +142,25 @@ public class AvmCapture {
 
     private static int rgb(int c) { return ((c >> 16) & 0xff) + ((c >> 8) & 0xff) + (c & 0xff); }
 
+    /** หน้า 360° อยู่โหมด 3D ไหม: ปุ่มลูกบาศก์ซ้ายบนพื้นน้ำเงิน (19,104,251) ตอน 3D · เทาเข้ม (22,26,32) ตอน 2D
+     *  @return 1 = 3D, 0 = 2D, -1 = ไม่ใช่หน้า 360° / จับภาพไม่ได้ */
+    static synchronized int is3d() {
+        try {
+            Bitmap d = grab(960, 960 * sDispH / sDispW);
+            try {
+                boolean vis = detect(d);
+                sVisible = vis; sVisAt = System.currentTimeMillis();
+                if (!vis) return -1;
+                int blue = 0;
+                for (int[] p : new int[][]{{80, 45}, {100, 40}, {85, 30}}) {   // พื้นปุ่ม (160..215, 50..95 ที่ 1920) ย่อครึ่ง
+                    int c = d.getPixel(p[0] * d.getWidth() / 960, p[1] * d.getHeight() / 540);
+                    if ((c & 0xff) > 200 && ((c >> 16) & 0xff) < 80) blue++;
+                }
+                return blue >= 2 ? 1 : 0;
+            } finally { d.recycle(); }
+        } catch (Throwable t) { return -1; }
+    }
+
     private static byte[] fastJpeg(int maxW, int quality, String view) throws Exception {
         int[] c = cropRect(view, sDispW, sDispH);
         int ow = maxW > 0 ? Math.min(maxW, c[2]) : c[2];
