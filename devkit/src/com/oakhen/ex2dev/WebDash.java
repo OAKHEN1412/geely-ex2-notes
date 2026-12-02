@@ -76,7 +76,7 @@ final class WebDash {
             ss.setReuseAddress(true);
             ss.bind(new InetSocketAddress(PORT), 16);
             sServer = ss;
-            sPool = Executors.newFixedThreadPool(3);
+            sPool = Executors.newFixedThreadPool(5);   // 5: เผื่อสายดูกล้องสด (MJPEG) ถือ thread ไว้ 1 สาย
             Thread t = new Thread(new Runnable() {
                 public void run() {
                     while (!ss.isClosed()) {
@@ -383,7 +383,8 @@ final class WebDash {
         }
         // ตั้งแต่นี้ต้องจับคู่แล้ว · CSV โหลดผ่านลิงก์ จึงรับ token ทาง query ได้เฉพาะ GET /trips.csv
         String tok = r.headers.get("x-token");
-        if (tok == null && r.method.equals("GET") && p.equals("/trips.csv")) tok = r.query.get("t");
+        if (tok == null && r.method.equals("GET") && (p.equals("/trips.csv")
+                || p.equals("/api/avm/snap") || p.equals("/api/avm/live") || p.equals("/api/avm/clip"))) tok = r.query.get("t");   // <img>/<video> ส่ง header ไม่ได้
         if (!r.trusted && !authed(tok, r.local)) { json(out, 401, "{\"error\":\"unpaired\"}"); return; }
 
         if (p.startsWith("/api/climate")) { int[] code = {200}; String body = ClimateApi.handle(sApp, r.method, p, r.form, code); json(out, code[0], body); return; }
@@ -419,10 +420,12 @@ final class WebDash {
             return;
         }
         if (r.method.equals("POST") && p.equals("/api/camera")) {   // เปิดกล้องรอบคัน 360 บนจอรถ (ปิดที่จอรถเอง)
+            if (moving()) { json(out, 409, "{\"error\":\"moving\"}"); return; }
             boolean ok = Camera.open360(sApp);
             json(out, ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"error\":\"camera\"}");
             return;
         }
+        if (p.startsWith("/api/avm/")) { avm(r, p, out); return; }   // จับภาพ/อัดกล้องรอบคันจากหน้าจอ (docs/19)
         if (r.method.equals("GET") && p.equals("/api/summary")) {
             try { json(out, 200, ClaudeAgent.tripSummary(sApp)); } catch (Throwable t) { json(out, 500, "{\"error\":\"summary\"}"); }
             return;
@@ -668,6 +671,126 @@ final class WebDash {
         b.append(',');
     }
 
+    // ---------- กล้องรอบคัน: ภาพนิ่ง / ดูสด / อัด (docs/19) ----------
+
+    private static final java.util.concurrent.atomic.AtomicInteger sLiveViewers = new java.util.concurrent.atomic.AtomicInteger();
+
+    /** รถวิ่งเกิน 10 km/h → ห้ามเปิดหน้า 360° จากรีโมท (จะเด้งทับแผนที่คนขับ) · อ่านไม่ได้ = ถือว่าจอด */
+    private static boolean moving() {
+        try { return new org.json.JSONObject(live()).optDouble("speed", 0) > 10; } catch (Throwable t) { return false; }
+    }
+
+    private static void avm(Req r, String p, OutputStream out) throws Exception {
+        boolean get = r.method.equals("GET"), post = r.method.equals("POST");
+        AvmCapture.ensure(sApp);
+        if (get && (p.equals("/api/avm/snap") || p.equals("/api/avm/live")) && "1".equals(r.query.get("open"))) {
+            if (moving()) { json(out, 409, "{\"error\":\"moving\"}"); return; }
+            Camera.open360(sApp);
+            Thread.sleep(1500);   // ให้หน้า 360° ขึ้นจอก่อนจับภาพ
+        }
+        if (get && p.equals("/api/avm/snap")) {
+            byte[] j = AvmCapture.snapshot(qi(r, "w", 1280), qi(r, "q", 80));
+            if (j == null) { json(out, 500, "{\"error\":\"screencap\"}"); return; }
+            send(out, 200, "image/jpeg", j, null);
+            return;
+        }
+        if (get && p.equals("/api/avm/live")) {
+            if (sLiveViewers.incrementAndGet() > 1) { sLiveViewers.decrementAndGet(); json(out, 429, "{\"error\":\"busy\"}"); return; }
+            try { mjpeg(out, qi(r, "fps", 2), qi(r, "sec", 60), qi(r, "w", 960)); }
+            finally { sLiveViewers.decrementAndGet(); }
+            return;
+        }
+        if (post && p.equals("/api/avm/rec")) {
+            if ("0".equals(String.valueOf(r.form.get("on")))) { AvmCapture.stopRecord(); json(out, 200, AvmCapture.clips().toString()); return; }
+            if (moving()) { json(out, 409, "{\"error\":\"moving\"}"); return; }
+            if (AvmCapture.recording()) { json(out, 409, "{\"error\":\"busy\"}"); return; }
+            if (!"0".equals(String.valueOf(r.form.get("open")))) { Camera.open360(sApp); Thread.sleep(1500); }
+            int sec;
+            try { sec = Integer.parseInt(String.valueOf(r.form.get("sec"))); } catch (Throwable t) { sec = 30; }
+            String err = AvmCapture.startRecord(sec);
+            if (err != null) { json(out, "busy".equals(err) ? 409 : 500, new org.json.JSONObject().put("error", err).toString()); return; }
+            json(out, 200, AvmCapture.clips().toString());
+            return;
+        }
+        if (get && p.equals("/api/avm/clips")) { json(out, 200, AvmCapture.clips().toString()); return; }
+        if (get && p.equals("/api/avm/clip")) {
+            File f = AvmCapture.clip(r.query.get("f"));
+            if (f == null) { json(out, 404, "{\"error\":\"not_found\"}"); return; }
+            sendFile(out, f, r.headers.get("range"), "video/mp4", "1".equals(r.query.get("dl")) ? f.getName() : null);
+            return;
+        }
+        if (post && p.equals("/api/avm/del")) {
+            boolean ok = AvmCapture.delete(String.valueOf(r.form.get("f")));
+            json(out, ok ? 200 : 404, AvmCapture.clips().toString());
+            return;
+        }
+        json(out, 404, "{\"error\":\"not_found\"}");
+    }
+
+    /** MJPEG (multipart/x-mixed-replace) — ใช้ใน <img> ได้ และโปรแกรมอื่นดึงเฟรมไปทำต่อได้ · จบเองเมื่อครบ sec หรือคนดูปิด */
+    private static void mjpeg(OutputStream out, int fps, int sec, int w) throws Exception {
+        fps = Math.max(1, Math.min(5, fps));
+        sec = Math.max(5, Math.min(120, sec));
+        out.write(("HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=ex2frame\r\n"
+                + "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n").getBytes("UTF-8"));
+        long end = System.currentTimeMillis() + sec * 1000L, gap = 1000 / fps;
+        while (System.currentTimeMillis() < end) {
+            long t0 = System.currentTimeMillis();
+            byte[] j = AvmCapture.snapshot(w, 70);
+            if (j != null) {
+                out.write(("--ex2frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + j.length + "\r\n\r\n").getBytes("UTF-8"));
+                out.write(j);
+                out.write("\r\n".getBytes("UTF-8"));
+                out.flush();
+            }
+            long left = gap - (System.currentTimeMillis() - t0);
+            if (left > 0) Thread.sleep(left);
+        }
+    }
+
+    /** ส่งไฟล์แบบสตรีม + รองรับ Range (Safari/iPhone เล่น <video> ต้องได้ 206) */
+    private static void sendFile(OutputStream out, File f, String range, String type, String dlName) throws Exception {
+        long len = f.length(), start = 0, end = len - 1;
+        boolean part = false;
+        if (range != null && range.startsWith("bytes=")) {
+            try {
+                String[] se = range.substring(6).split(",")[0].trim().split("-", -1);
+                if (se[0].isEmpty()) start = Math.max(0, len - Long.parseLong(se[1]));
+                else {
+                    start = Long.parseLong(se[0]);
+                    if (se.length > 1 && !se[1].isEmpty()) end = Math.min(len - 1, Long.parseLong(se[1]));
+                }
+                part = true;
+            } catch (Throwable ignored) { start = 0; end = len - 1; part = false; }
+            if (start > end || start >= len) {
+                out.write(("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */" + len + "\r\nConnection: close\r\n\r\n").getBytes("UTF-8"));
+                out.flush();
+                return;
+            }
+        }
+        long n = end - start + 1;
+        StringBuilder h = new StringBuilder(part ? "HTTP/1.1 206 Partial Content\r\n" : "HTTP/1.1 200 OK\r\n");
+        h.append("Content-Type: ").append(type).append("\r\n");
+        h.append("Content-Length: ").append(n).append("\r\n");
+        h.append("Accept-Ranges: bytes\r\n");
+        if (part) h.append("Content-Range: bytes ").append(start).append('-').append(end).append('/').append(len).append("\r\n");
+        if (dlName != null) h.append("Content-Disposition: attachment; filename=\"").append(dlName).append("\"\r\n");
+        h.append("Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n");
+        out.write(h.toString().getBytes("UTF-8"));
+        java.io.RandomAccessFile raf = new java.io.RandomAccessFile(f, "r");
+        try {
+            raf.seek(start);
+            byte[] buf = new byte[65536];
+            long left = n;
+            int k;
+            while (left > 0 && (k = raf.read(buf, 0, (int) Math.min(buf.length, left))) > 0) { out.write(buf, 0, k); left -= k; }
+        } finally { raf.close(); }
+        out.flush();
+    }
+
+    static int qi(Req r, String k, int dflt) {
+        try { return Integer.parseInt(String.valueOf(r.query.get(k))); } catch (Throwable t) { return dflt; }
+    }
     private static void json(OutputStream out, int code, String body) throws Exception {
         send(out, code, "application/json; charset=utf-8", body.getBytes("UTF-8"), null);
     }

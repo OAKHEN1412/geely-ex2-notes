@@ -1,0 +1,250 @@
+package com.oakhen.ex2dev;
+
+import android.graphics.Bitmap;
+import android.util.Log;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.text.SimpleDateFormat;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.Date;
+import java.util.Locale;
+
+/**
+ * จับภาพกล้องรอบคันจาก "หน้าจอ" ตอนหน้า 360° แสดงอยู่ (docs/19)
+ *
+ * ทำไมทางนี้: กล้องเข้าได้ทาง EVS อย่างเดียว และทางนั้นอันตราย (เคยทำภาพถอยหลังค้าง — docs/16)
+ * แต่ overlay ของ evsapp ถูก screencap/screenrecord จับได้ → อ่านภาพจากจอแทน ไม่แตะ camera engine เลย
+ *
+ * รัน screencap/screenrecord ตรง ๆ (ไม่ใช้ su — SELinux ห้าม system_app เรียก su: error=13, ทดสอบ 2 ธ.ค.)
+ * แอปเป็น uid system อยู่แล้ว → SurfaceFlinger ยอมให้จับหน้าจอ/สร้าง virtual display
+ */
+public class AvmCapture {
+    static final String TAG = "EX2Avm";
+    static File DIR = new File("/sdcard/EX2DASH");
+
+    private static boolean sInit;
+
+    static synchronized void ensure(android.content.Context c) {
+        if (!sInit) { init(c); sInit = true; }
+    }
+
+    /** เลือกโฟลเดอร์คลิปที่เขียนได้จริง: /sdcard/EX2DASH → external files ของแอป → files ภายใน */
+    static synchronized void init(android.content.Context c) {
+        File[] cand = {
+            new File("/sdcard/EX2DASH"),
+            c.getExternalFilesDir(null) == null ? null : new File(c.getExternalFilesDir(null), "EX2DASH"),
+            new File(c.getFilesDir(), "EX2DASH"),
+        };
+        for (File d : cand) {
+            if (d == null) continue;
+            d.mkdirs();
+            File probe = new File(d, ".w");
+            try {
+                new java.io.FileOutputStream(probe).close();
+                probe.delete();
+                DIR = d;
+                Log.i(TAG, "โฟลเดอร์คลิป: " + d);
+                return;
+            } catch (Throwable ignored) {}
+        }
+        Log.w(TAG, "ไม่มีโฟลเดอร์คลิปที่เขียนได้");
+    }
+    static final long MAX_BYTES = 2L * 1024 * 1024 * 1024;   // เก็บคลิปรวมไม่เกิน 2 GB (ลบเก่าก่อน)
+    static final int MAX_SEC = 180;                           // screenrecord บน Android 9 จำกัด 180 วิ
+
+    private static Process sRec;
+    private static File sRecFile;
+    private static long sRecEnd;
+    private static ByteBuffer sPix;   // ใช้ซ้ำทุกเฟรม (~8 MB ที่ 1920×1080)
+    private static byte[] sLastJpeg;
+    private static long sLastAt;
+
+    // ---------- ภาพนิ่ง ----------
+
+    /** ภาพหน้าจอปัจจุบันเป็น JPEG ย่อกว้างไม่เกิน maxW · cache 250 ms ให้หลายคนดูพร้อมกันไม่ต้อง screencap ซ้ำ */
+    static synchronized byte[] snapshot(int maxW, int quality) {
+        long now = System.currentTimeMillis();
+        if (sLastJpeg != null && now - sLastAt < 250) return sLastJpeg;
+        Process p = null;
+        try {
+            p = Runtime.getRuntime().exec(new String[]{"/system/bin/screencap"});   // raw RGBA เร็วกว่า -p (PNG)
+            byte[] raw = readAll(p.getInputStream(), 9 * 1024 * 1024);
+            p.waitFor();
+            if (raw.length < 16) { Log.w(TAG, "screencap สั้น " + raw.length); return null; }
+            ByteBuffer hb = ByteBuffer.wrap(raw, 0, 12).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            int w = hb.getInt(), h = hb.getInt(), fmt = hb.getInt();
+            long px = (long) w * h * 4;
+            int hdr = raw.length - px == 16 ? 16 : 12;   // Android 10+ เพิ่ม dataspace อีก 4 ไบต์
+            if (w <= 0 || h <= 0 || raw.length < hdr + px) { Log.w(TAG, "screencap header แปลก w=" + w + " h=" + h + " len=" + raw.length); return null; }
+            if (fmt != 1 && fmt != 2) Log.w(TAG, "screencap format=" + fmt + " (คาด RGBA)");
+            // ต้องเป็น direct buffer: heap buffer ที่มี offset (ByteBuffer.wrap(raw, hdr, n)) ทำ native crash
+            // "Invalid address passed to free" ใน copyPixelsFromBuffer บน Android 9 (เจอ 2 ธ.ค.)
+            if (sPix == null || sPix.capacity() < px) sPix = ByteBuffer.allocateDirect((int) px);
+            sPix.clear();
+            sPix.put(raw, hdr, (int) px);
+            sPix.flip();
+            Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            bmp.copyPixelsFromBuffer(sPix);   // ARGB_8888 ในหน่วยความจำเรียง R,G,B,A = ตรงกับ screencap RGBA
+            Bitmap out = bmp;
+            if (maxW > 0 && w > maxW) {
+                out = Bitmap.createScaledBitmap(bmp, maxW, Math.max(1, h * maxW / w), true);
+                bmp.recycle();
+            }
+            ByteArrayOutputStream bo = new ByteArrayOutputStream(256 * 1024);
+            out.compress(Bitmap.CompressFormat.JPEG, Math.max(30, Math.min(95, quality)), bo);
+            out.recycle();
+            sLastJpeg = bo.toByteArray();
+            sLastAt = System.currentTimeMillis();
+            return sLastJpeg;
+        } catch (Throwable t) {
+            Log.w(TAG, "snapshot: " + t);
+            return null;
+        } finally {
+            if (p != null) try { p.destroy(); } catch (Throwable ignored) {}
+        }
+    }
+
+    static byte[] readAll(InputStream in, int cap) throws Exception {
+        ByteArrayOutputStream bo = new ByteArrayOutputStream(cap);
+        byte[] buf = new byte[65536];
+        int n;
+        while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+        in.close();
+        return bo.toByteArray();
+    }
+
+    // ---------- อัดวิดีโอ ----------
+
+    static synchronized boolean recording() {
+        if (sRec == null) return false;
+        try { sRec.exitValue(); sRec = null; return false; }   // จบแล้ว (ครบเวลา)
+        catch (IllegalThreadStateException stillRunning) { return true; }
+    }
+
+    /** เริ่มอัดหน้าจอ sec วิ (5..180) → /sdcard/EX2DASH/avm_YYYYMMDD_HHMMSS.mp4 · คืน null = สำเร็จ, ไม่งั้นข้อความ error */
+    static synchronized String startRecord(int sec) {
+        if (recording()) return "busy";
+        sec = Math.max(5, Math.min(MAX_SEC, sec));
+        try {
+            prune();
+            String name = "avm_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date()) + ".mp4";
+            DIR.mkdirs();
+            File f = new File(DIR, name);
+            sRec = new ProcessBuilder("/system/bin/screenrecord", "--time-limit", String.valueOf(sec),
+                    "--bit-rate", "6000000", f.getAbsolutePath()).redirectErrorStream(true).start();
+            drain(sRec);
+            sRecFile = f;
+            sRecEnd = System.currentTimeMillis() + sec * 1000L;
+            Log.i(TAG, "อัด " + sec + " วิ → " + f);
+            return null;
+        } catch (Throwable t) {
+            Log.w(TAG, "startRecord: " + t);
+            sRec = null;
+            return String.valueOf(t.getMessage());
+        }
+    }
+
+    /** หยุดอัด: ส่ง SIGINT ให้ screenrecord ปิดไฟล์ mp4 ให้เรียบร้อย (kill ตรง ๆ ไฟล์จะเล่นไม่ได้) */
+    static void stopRecord() {
+        Process p;
+        synchronized (AvmCapture.class) { p = sRec; }
+        if (p == null) return;
+        try { Runtime.getRuntime().exec(new String[]{"pkill", "-INT", "screenrecord"}).waitFor(); } catch (Throwable ignored) {}   // uid เดียวกัน ไม่ต้อง su
+        for (int i = 0; i < 30 && stillRunning(p); i++) {
+            try { Thread.sleep(100); } catch (InterruptedException ignored) {}
+        }
+        if (stillRunning(p)) try { p.destroy(); } catch (Throwable ignored) {}
+        synchronized (AvmCapture.class) { if (sRec == p) sRec = null; }
+    }
+
+    private static boolean stillRunning(Process p) {
+        try { p.exitValue(); return false; } catch (IllegalThreadStateException e) { return true; }
+    }
+
+    static synchronized JSONObject status() {
+        JSONObject o = new JSONObject();
+        try {
+            boolean rec = recording();
+            o.put("recording", rec);
+            if (rec) {
+                o.put("file", sRecFile.getName());
+                o.put("left", Math.max(0, (sRecEnd - System.currentTimeMillis()) / 1000));
+            }
+        } catch (Throwable ignored) {}
+        return o;
+    }
+
+    // ---------- คลิป ----------
+
+    static File[] files() {
+        File[] all = DIR.listFiles();
+        if (all == null) return new File[0];
+        java.util.ArrayList<File> l = new java.util.ArrayList<File>();
+        for (File f : all) if (f.isFile() && f.getName().endsWith(".mp4")) l.add(f);
+        File[] fs = l.toArray(new File[0]);
+        Arrays.sort(fs, new Comparator<File>() {
+            public int compare(File a, File b) { return Long.compare(b.lastModified(), a.lastModified()); }
+        });
+        return fs;
+    }
+
+    static JSONObject clips() {
+        JSONObject o = status();
+        JSONArray a = new JSONArray();
+        try {
+            for (File f : files()) {
+                a.put(new JSONObject().put("f", f.getName()).put("size", f.length()).put("at", f.lastModified()));
+            }
+            o.put("clips", a);
+            o.put("dir", DIR.getAbsolutePath());
+        } catch (Throwable ignored) {}
+        return o;
+    }
+
+    /** ไฟล์คลิปจากชื่อ (กัน path traversal: รับเฉพาะชื่อ avm_*.mp4 ในโฟลเดอร์เรา) */
+    static File clip(String name) {
+        if (name == null || !name.matches("avm_[0-9_]+\\.mp4")) return null;
+        File f = new File(DIR, name);
+        return f.isFile() ? f : null;
+    }
+
+    static boolean delete(String name) {
+        File f = clip(name);
+        if (f == null) return false;
+        return f.delete();
+    }
+
+    /** อ่าน output ของ screenrecord ทิ้ง (กัน pipe เต็มแล้ว process ค้าง) และ log บรรทัดที่บอกปัญหา */
+    private static void drain(final Process p) {
+        Thread t = new Thread(new Runnable() {
+            public void run() {
+                try {
+                    java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream()));
+                    String ln;
+                    while ((ln = br.readLine()) != null) Log.i(TAG, "screenrecord: " + ln);
+                    Log.i(TAG, "screenrecord จบ exit=" + p.waitFor());
+                } catch (Throwable ignored) {}
+            }
+        }, "avm-rec-log");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** ลบคลิปเก่าสุดจนรวมไม่เกิน MAX_BYTES */
+    static void prune() {
+        File[] fs = files();
+        long total = 0;
+        for (File f : fs) total += f.length();
+        for (int i = fs.length - 1; i >= 0 && total > MAX_BYTES; i--) {
+            long len = fs[i].length();
+            if (delete(fs[i].getName())) total -= len;
+        }
+    }
+}
