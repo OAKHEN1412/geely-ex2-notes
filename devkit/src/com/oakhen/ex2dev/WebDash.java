@@ -302,6 +302,8 @@ final class WebDash {
 
     private static final class Req {
         boolean local, trusted;   // trusted = ยืนยันตัวแล้วทางอื่น (BLE: HMAC ด้วย hash ของ token)
+        Socket sock;              // null = มาทาง BLE
+        boolean remote;           // มาทาง Tailscale (พอร์ต 8089)
         String method, path; Map<String, String> query = new HashMap<String, String>(), headers = new HashMap<String, String>();
         Map<String, String> form = new HashMap<String, String>();
     }
@@ -313,6 +315,8 @@ final class WebDash {
             Req r = parse(in);
             if (r == null) { send(out, 400, "text/plain", "bad request".getBytes("UTF-8"), null); return; }
             r.local = !remote && s.getInetAddress().isLoopbackAddress() && s.getLocalAddress().isLoopbackAddress();
+            r.sock = s;
+            r.remote = remote;
             route(r, out);
         } catch (Throwable e) {
             Log.w(TAG, "handle: " + e);
@@ -694,7 +698,18 @@ final class WebDash {
         return true;
     }
 
+    /** งานกล้องทั้งหมดรันด้วยความสำคัญต่ำ (THREAD_PRIORITY_BACKGROUND) → จอรถ/แผนที่/คำสั่งอื่นได้ CPU ก่อนเสมอ */
     private static void avm(Req r, String p, OutputStream out) throws Exception {
+        int tid = android.os.Process.myTid(), old = android.os.Process.getThreadPriority(tid);
+        try {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+            avmRoute(r, p, out);
+        } finally {
+            try { android.os.Process.setThreadPriority(old); } catch (Throwable ignored) {}   // thread ใน pool ใช้ซ้ำกับคำสั่งอื่น
+        }
+    }
+
+    private static void avmRoute(Req r, String p, OutputStream out) throws Exception {
         boolean get = r.method.equals("GET"), post = r.method.equals("POST");
         AvmCapture.ensure(sApp);
         if (get && (p.equals("/api/avm/snap") || p.equals("/api/avm/live")) && "1".equals(r.query.get("open"))) {
@@ -723,7 +738,11 @@ final class WebDash {
         }
         if (get && p.equals("/api/avm/live")) {
             int gen = sLiveGen.incrementAndGet();   // สายดูสดใหม่แทนที่สายเก่า (สลับมุม/เปิดซ้ำ) → ถือ thread ไม่เกิน 1 สาย
-            mjpeg(out, qi(r, "fps", 8), qi(r, "sec", 300), qi(r, "w", 640), qi(r, "q", 60), view(r), gen);
+            // send buffer เล็ก → เน็ตไม่ทัน write จะค้างทันที → mjpeg ลดคุณภาพได้เร็ว (ไม่สะสมภาพเก่าค้างท่อหลายวินาที)
+            if (r.sock != null) try { r.sock.setSendBufferSize(48 * 1024); r.sock.setTcpNoDelay(true); } catch (Throwable ignored) {}
+            int lf = qi(r, "fps", 8), lw = qi(r, "w", 640), lq = qi(r, "q", 60);
+            if (r.remote) { lf = Math.min(lf, 6); lw = Math.min(lw, 480); lq = Math.min(lq, 55); }   // Tailscale/เน็ตมือถือ: ~0.9 Mbit/s เหลือที่ให้คำสั่งอื่น
+            mjpeg(out, lf, qi(r, "sec", 300), lw, lq, view(r), gen);
             return;
         }
         if (post && p.equals("/api/avm/rec")) {
@@ -759,21 +778,40 @@ final class WebDash {
         return "all".equals(v) || "front".equals(v) || "top".equals(v) ? v : "cam";
     }
 
+    /**
+     * MJPEG แบบ "ไม่รบกวน": ปรับตัวเองตามเน็ตและสถานะรถ
+     * - เน็ตช้า (ส่งเฟรมนานกว่าช่วงเฟรม) → ลดขนาด/คุณภาพทีละขั้น · เน็ตโล่งนาน ๆ → ค่อยเพิ่มกลับ (ไม่เกินที่ขอ)
+     *   กันสตรีมกินแบนด์วิดท์จนคำสั่งอื่นจากมือถือ (แอร์ ฯลฯ) ต้องรอคิว — โดยเฉพาะผ่าน Tailscale/เน็ตมือถือ
+     * - จอไม่ได้แสดงหน้า 360° (ส่วนใหญ่ = กำลังขับ ดูแผนที่อยู่) → เหลือ 1 fps
+     * - รถวิ่ง > 10 km/h → ไม่เกิน 5 fps
+     */
     private static void mjpeg(OutputStream out, int fps, int sec, int w, int q, String view, int gen) throws Exception {
         fps = Math.max(1, Math.min(15, fps));
         sec = Math.max(5, Math.min(600, sec));
         out.write(("HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=ex2frame\r\n"
                 + "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n").getBytes("UTF-8"));
-        long end = System.currentTimeMillis() + sec * 1000L, gap = 1000 / fps;
+        long end = System.currentTimeMillis() + sec * 1000L, notVisibleSince = 0, movingAt = 0;
+        boolean moving = false;
+        int level = 0, slow = 0, fast = 0;   // level 0 = ตามที่ขอ · 1..3 = ลดลงทีละขั้น
         while (System.currentTimeMillis() < end && sLiveGen.get() == gen) {
             long t0 = System.currentTimeMillis();
-            byte[] j = AvmCapture.snapshot(w, q, view);
+            if (t0 - movingAt > 3000) { moving = moving(); movingAt = t0; }
+            int f = moving ? Math.min(fps, 5) : fps;
+            if (notVisibleSince > 0 && t0 - notVisibleSince > 5000) f = 1;
+            long gap = 1000 / f;
+            int lw = Math.max(320, (int) (w * Math.pow(0.75, level))), lq = Math.max(35, q - 10 * level);
+            byte[] j = AvmCapture.snapshot(lw, lq, view);
             if (j != null) {
+                if (AvmCapture.sVisible) notVisibleSince = 0; else if (notVisibleSince == 0) notVisibleSince = t0;
+                long tw = System.currentTimeMillis();
                 out.write(("--ex2frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + j.length
                         + "\r\nX-Avm-Visible: " + (AvmCapture.sVisible ? 1 : 0) + "\r\n\r\n").getBytes("UTF-8"));
                 out.write(j);
                 out.write("\r\n".getBytes("UTF-8"));
                 out.flush();
+                long wrote = System.currentTimeMillis() - tw;   // TCP เต็ม = write ค้าง → เน็ตไม่พอ
+                if (wrote > gap) { fast = 0; if (++slow >= 3 && level < 3) { level++; slow = 0; } }
+                else if (wrote < gap / 4) { slow = 0; if (++fast >= 30 && level > 0) { level--; fast = 0; } }
             }
             long left = gap - (System.currentTimeMillis() - t0);
             if (left > 0) Thread.sleep(left);

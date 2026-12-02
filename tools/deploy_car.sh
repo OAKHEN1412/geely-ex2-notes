@@ -26,6 +26,20 @@ echo ">>> ต่อรถ $DEV"
 "$ADB" -s "$DEV" get-state >/dev/null 2>&1 || { echo "!!! ต่อรถไม่ได้ (จอดับสนิท / ไม่มีเน็ต / tailscaled บนรถไม่รัน?)"; exit 1; }
 echo "    รถ: $("$ADB" -s "$DEV" shell 'uptime | cut -c1-30' | tr -d '\r')"
 
+# ลงแอป = แอปบนรถรีสตาร์ท (เว็บ/BLE/ปุ่มลอยหายไปชั่วครู่ คำสั่งจากมือถือค้าง) → ห้ามตอนรถวิ่ง/อยู่เกียร์ D,R · FORCE=1 = ข้าม
+if [ -z "$FORCE" ]; then
+  TOKL=$(MSYS_NO_PATHCONV=1 "$ADB" -s "$DEV" shell cat /data/data/com.geely.ex2.tools/shared_prefs/ex2dev.xml 2>/dev/null \
+         | tr -d '\r' | sed -n 's/.*name="web_dash_local_token">\([0-9a-f]*\)<.*/\1/p')
+  "$ADB" -s "$DEV" forward tcp:18099 tcp:8088 >/dev/null 2>&1 || true
+  LIVE=$(curl -s -m 8 -H "x-token: $TOKL" http://127.0.0.1:18099/api/live 2>/dev/null || true)
+  SPD=$(echo "$LIVE" | sed -n 's/.*"speed":\([0-9.]*\).*/\1/p'); GEAR=$(echo "$LIVE" | sed -n 's/.*"gear":\([0-9]*\).*/\1/p')
+  if [ -n "$SPD" ] && { awk "BEGIN{exit !($SPD > 1)}" || [ "$GEAR" = "8" ] || [ "$GEAR" = "2" ]; }; then
+    echo "!!! รถกำลังวิ่ง/อยู่เกียร์ D,R (speed=$SPD gear=$GEAR) — ไม่ลงแอปตอนนี้ (ลงแอป = แอปรีสตาร์ท) · บังคับ: FORCE=1"
+    exit 2
+  fi
+  [ -z "$SPD" ] && echo "    (อ่านความเร็วไม่ได้ — ลงต่อ)"
+fi
+
 echo ">>> ลงแอป ($(du -h "$APK" | cut -f1))"
 "$ADB" -s "$DEV" install -r "$(cygpath -w "$APK" 2>/dev/null || echo "$APK")" | tail -1
 sleep 6
