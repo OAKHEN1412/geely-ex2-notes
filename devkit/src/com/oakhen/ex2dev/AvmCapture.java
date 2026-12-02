@@ -64,14 +64,43 @@ public class AvmCapture {
     private static long sRecEnd;
     private static ByteBuffer sPix;   // ใช้ซ้ำทุกเฟรม (~8 MB ที่ 1920×1080)
     private static byte[] sLastJpeg;
+    private static String sLastKey;
     private static long sLastAt;
 
     // ---------- ภาพนิ่ง ----------
 
-    /** ภาพหน้าจอปัจจุบันเป็น JPEG ย่อกว้างไม่เกิน maxW · cache 250 ms ให้หลายคนดูพร้อมกันไม่ต้อง screencap ซ้ำ */
-    static synchronized byte[] snapshot(int maxW, int quality) {
+    // พิกัดหน้า 360° แบบ "หน้า + มองบน" ที่ 1920×1080 (วัดจากภาพจริง 2 ธ.ค.)
+    static final int BAR_H = 144;                    // แถบบน (ปุ่ม/คำเตือน) y 0..143
+    static final int DIV_X0 = 1176, DIV_X1 = 1184;   // เส้นคั่นดำ x 1176..1183
+    /** view: all = ทั้งจอ · cam = ตัดแถบบน (ค่าเริ่มต้น) · front = มุมหน้า · top = มุมมองบน (bird's-eye) */
+    static int[] cropRect(String view, int w, int h) {
+        int bar = BAR_H * h / 1080, d0 = DIV_X0 * w / 1920, d1 = DIV_X1 * w / 1920;
+        if ("all".equals(view)) return new int[]{0, 0, w, h};
+        if ("front".equals(view)) return new int[]{0, bar, d0, h - bar};
+        if ("top".equals(view)) return new int[]{d1, bar, w - d1, h - bar};
+        return new int[]{0, bar, w, h - bar};
+    }
+
+    /** หน้า 360° แสดงอยู่จริงไหม: เส้นคั่นแนวตั้งต้องดำสนิทตลอดแนว และสองข้างต้องมีภาพ (กันจอดำทั้งจอ) */
+    static boolean looksLikeAvm(byte[] raw, int hdr, int w, int h) {
+        int x = (DIV_X0 + DIV_X1) / 2 * w / 1920, xl = (DIV_X0 - 12) * w / 1920, xr = (DIV_X1 + 12) * w / 1920;
+        int lit = 0, n = 0;
+        for (int y = h / 5; y < h - 20; y += h / 12, n++) {
+            if (sum(raw, hdr + (y * w + x) * 4) > 30) return false;
+            if (sum(raw, hdr + (y * w + xl) * 4) > 60 || sum(raw, hdr + (y * w + xr) * 4) > 60) lit++;
+        }
+        return lit * 2 > n;
+    }
+
+    private static int sum(byte[] raw, int o) { return (raw[o] & 0xff) + (raw[o + 1] & 0xff) + (raw[o + 2] & 0xff); }
+
+    static volatile boolean sVisible;   // ผลตรวจของภาพล่าสุด
+
+    /** ภาพหน้าจอปัจจุบันเป็น JPEG (ตัดตาม view, ย่อกว้างไม่เกิน maxW) · cache 250 ms ต่อชุดพารามิเตอร์ */
+    static synchronized byte[] snapshot(int maxW, int quality, String view) {
         long now = System.currentTimeMillis();
-        if (sLastJpeg != null && now - sLastAt < 250) return sLastJpeg;
+        String key = maxW + "/" + quality + "/" + view;
+        if (sLastJpeg != null && key.equals(sLastKey) && now - sLastAt < 250) return sLastJpeg;
         Process p = null;
         try {
             p = Runtime.getRuntime().exec(new String[]{"/system/bin/screencap"});   // raw RGBA เร็วกว่า -p (PNG)
@@ -90,17 +119,25 @@ public class AvmCapture {
             sPix.clear();
             sPix.put(raw, hdr, (int) px);
             sPix.flip();
+            sVisible = looksLikeAvm(raw, hdr, w, h);
             Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
             bmp.copyPixelsFromBuffer(sPix);   // ARGB_8888 ในหน่วยความจำเรียง R,G,B,A = ตรงกับ screencap RGBA
+            int[] c = cropRect(view, w, h);
             Bitmap out = bmp;
-            if (maxW > 0 && w > maxW) {
-                out = Bitmap.createScaledBitmap(bmp, maxW, Math.max(1, h * maxW / w), true);
-                bmp.recycle();
+            if (c[0] != 0 || c[1] != 0 || c[2] != w || c[3] != h) {
+                out = Bitmap.createBitmap(bmp, c[0], c[1], c[2], c[3]);
+                if (out != bmp) bmp.recycle();
+            }
+            if (maxW > 0 && out.getWidth() > maxW) {
+                Bitmap s = Bitmap.createScaledBitmap(out, maxW, Math.max(1, out.getHeight() * maxW / out.getWidth()), true);
+                if (s != out) out.recycle();
+                out = s;
             }
             ByteArrayOutputStream bo = new ByteArrayOutputStream(256 * 1024);
             out.compress(Bitmap.CompressFormat.JPEG, Math.max(30, Math.min(95, quality)), bo);
             out.recycle();
             sLastJpeg = bo.toByteArray();
+            sLastKey = key;
             sLastAt = System.currentTimeMillis();
             return sLastJpeg;
         } catch (Throwable t) {

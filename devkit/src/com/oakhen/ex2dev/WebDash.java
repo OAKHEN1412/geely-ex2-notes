@@ -673,38 +673,53 @@ final class WebDash {
 
     // ---------- กล้องรอบคัน: ภาพนิ่ง / ดูสด / อัด (docs/19) ----------
 
-    private static final java.util.concurrent.atomic.AtomicInteger sLiveViewers = new java.util.concurrent.atomic.AtomicInteger();
+    private static final java.util.concurrent.atomic.AtomicInteger sLiveGen = new java.util.concurrent.atomic.AtomicInteger();
 
     /** รถวิ่งเกิน 10 km/h → ห้ามเปิดหน้า 360° จากรีโมท (จะเด้งทับแผนที่คนขับ) · อ่านไม่ได้ = ถือว่าจอด */
     private static boolean moving() {
         try { return new org.json.JSONObject(live()).optDouble("speed", 0) > 10; } catch (Throwable t) { return false; }
     }
 
+    /** ให้หน้า 360° ขึ้นจอ: ขึ้นอยู่แล้ว → ไม่ต้องสั่งซ้ำ/รอ · ไม่งั้นสั่งเปิดแล้วรอ (สูงสุด ~3 วิ) · false = รถวิ่ง */
+    private static boolean ensure360() throws Exception {
+        AvmCapture.snapshot(320, 50, "all");
+        if (AvmCapture.sVisible) return true;
+        if (moving()) return false;
+        Camera.open360(sApp);
+        for (int i = 0; i < 6; i++) {
+            Thread.sleep(500);
+            AvmCapture.snapshot(320, 50, "all");
+            if (AvmCapture.sVisible) break;
+        }
+        return true;
+    }
+
     private static void avm(Req r, String p, OutputStream out) throws Exception {
         boolean get = r.method.equals("GET"), post = r.method.equals("POST");
         AvmCapture.ensure(sApp);
         if (get && (p.equals("/api/avm/snap") || p.equals("/api/avm/live")) && "1".equals(r.query.get("open"))) {
-            if (moving()) { json(out, 409, "{\"error\":\"moving\"}"); return; }
-            Camera.open360(sApp);
-            Thread.sleep(1500);   // ให้หน้า 360° ขึ้นจอก่อนจับภาพ
+            if (!ensure360()) { json(out, 409, "{\"error\":\"moving\"}"); return; }
         }
         if (get && p.equals("/api/avm/snap")) {
-            byte[] j = AvmCapture.snapshot(qi(r, "w", 1280), qi(r, "q", 80));
+            byte[] j = AvmCapture.snapshot(qi(r, "w", 1280), qi(r, "q", 80), view(r));
             if (j == null) { json(out, 500, "{\"error\":\"screencap\"}"); return; }
-            send(out, 200, "image/jpeg", j, null);
+            out.write(("HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: " + j.length
+                    + "\r\nX-Avm-Visible: " + (AvmCapture.sVisible ? 1 : 0)   // 0 = จอไม่ได้แสดงหน้า 360° (ภาพนี้ไม่ใช่กล้อง)
+                    + "\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n").getBytes("UTF-8"));
+            out.write(j);
+            out.flush();
             return;
         }
         if (get && p.equals("/api/avm/live")) {
-            if (sLiveViewers.incrementAndGet() > 1) { sLiveViewers.decrementAndGet(); json(out, 429, "{\"error\":\"busy\"}"); return; }
-            try { mjpeg(out, qi(r, "fps", 2), qi(r, "sec", 60), qi(r, "w", 960)); }
-            finally { sLiveViewers.decrementAndGet(); }
+            int gen = sLiveGen.incrementAndGet();   // สายดูสดใหม่แทนที่สายเก่า (สลับมุม/เปิดซ้ำ) → ถือ thread ไม่เกิน 1 สาย
+            mjpeg(out, qi(r, "fps", 2), qi(r, "sec", 60), qi(r, "w", 960), view(r), gen);
             return;
         }
         if (post && p.equals("/api/avm/rec")) {
             if ("0".equals(String.valueOf(r.form.get("on")))) { AvmCapture.stopRecord(); json(out, 200, AvmCapture.clips().toString()); return; }
             if (moving()) { json(out, 409, "{\"error\":\"moving\"}"); return; }
             if (AvmCapture.recording()) { json(out, 409, "{\"error\":\"busy\"}"); return; }
-            if (!"0".equals(String.valueOf(r.form.get("open")))) { Camera.open360(sApp); Thread.sleep(1500); }
+            if (!"0".equals(String.valueOf(r.form.get("open")))) ensure360();
             int sec;
             try { sec = Integer.parseInt(String.valueOf(r.form.get("sec"))); } catch (Throwable t) { sec = 30; }
             String err = AvmCapture.startRecord(sec);
@@ -728,17 +743,23 @@ final class WebDash {
     }
 
     /** MJPEG (multipart/x-mixed-replace) — ใช้ใน <img> ได้ และโปรแกรมอื่นดึงเฟรมไปทำต่อได้ · จบเองเมื่อครบ sec หรือคนดูปิด */
-    private static void mjpeg(OutputStream out, int fps, int sec, int w) throws Exception {
+    private static String view(Req r) {
+        String v = r.query.get("view");
+        return "all".equals(v) || "front".equals(v) || "top".equals(v) ? v : "cam";
+    }
+
+    private static void mjpeg(OutputStream out, int fps, int sec, int w, String view, int gen) throws Exception {
         fps = Math.max(1, Math.min(5, fps));
         sec = Math.max(5, Math.min(120, sec));
         out.write(("HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=ex2frame\r\n"
                 + "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n").getBytes("UTF-8"));
         long end = System.currentTimeMillis() + sec * 1000L, gap = 1000 / fps;
-        while (System.currentTimeMillis() < end) {
+        while (System.currentTimeMillis() < end && sLiveGen.get() == gen) {
             long t0 = System.currentTimeMillis();
-            byte[] j = AvmCapture.snapshot(w, 70);
+            byte[] j = AvmCapture.snapshot(w, 70, view);
             if (j != null) {
-                out.write(("--ex2frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + j.length + "\r\n\r\n").getBytes("UTF-8"));
+                out.write(("--ex2frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + j.length
+                        + "\r\nX-Avm-Visible: " + (AvmCapture.sVisible ? 1 : 0) + "\r\n\r\n").getBytes("UTF-8"));
                 out.write(j);
                 out.write("\r\n".getBytes("UTF-8"));
                 out.flush();

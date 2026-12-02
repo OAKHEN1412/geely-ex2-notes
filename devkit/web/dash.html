@@ -50,8 +50,12 @@ button.primary,.btn.primary{background:var(--clay);border-color:var(--clay);colo
 button.on{background:var(--ok);border-color:var(--ok);color:var(--on-ok)}
 button:disabled{opacity:.45;cursor:default}
 .avm-btns{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0 4px}
-.avm-view{margin-top:10px;border-radius:12px;overflow:hidden;background:#000;aspect-ratio:16/9}
-.avm-view img,.avm-view video{display:block;width:100%;height:100%;object-fit:contain}
+.avm-view{margin-top:10px;border-radius:12px;overflow:hidden;background:#000;min-height:120px;display:flex;justify-content:center}
+.avm-view img,.avm-view video{display:block;max-width:100%;max-height:70vh;width:auto;height:auto;object-fit:contain}
+.avm-view video{width:100%}
+.avm-seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;border-radius:12px;background:var(--sunk);margin-top:6px}
+.avm-seg button{min-height:40px;border:0;background:transparent;font-size:14px}
+.avm-seg button[aria-pressed="true"]{background:var(--card,#fff);box-shadow:0 1px 3px rgba(0,0,0,.15)}
 .clip{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
 .clip span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .clip a,.clip button{min-height:40px;padding:0 10px}
@@ -251,6 +255,11 @@ form input{min-width:0}
           <button id="avmSnap">ถ่ายภาพ</button>
           <button id="avmLive">ดูสด</button>
           <button id="avmRec">อัด 30 วิ</button>
+        </div>
+        <div class="avm-seg" role="group" aria-label="มุมภาพ">
+          <button data-view="cam" aria-pressed="true">ทั้งสองมุม</button>
+          <button data-view="front" aria-pressed="false">มุมหน้า</button>
+          <button data-view="top" aria-pressed="false">มุมบน</button>
         </div>
         <div class="avm-view hide" id="avmView"><img id="avmImg" alt="ภาพกล้องรอบคันจากจอรถ"></div>
         <div class="err" id="camErr" role="status" aria-live="polite"></div>
@@ -560,31 +569,62 @@ form input{min-width:0}
   };
 
   // ---- จับภาพ/ดูสด/อัด กล้องรอบคัน (จากหน้าจอรถ — docs/19) ----
-  var avmLiveOn = false, avmPoll = null;
+  var avmLiveOn = false, avmPoll = null, avmView = 'cam';
+  try { avmView = localStorage.getItem('ex2avmView') || 'cam'; } catch (e) {}
+  document.querySelectorAll('.avm-seg button').forEach(function(b){
+    b.setAttribute('aria-pressed', b.dataset.view === avmView ? 'true' : 'false');
+    b.onclick = function(){
+      avmView = b.dataset.view;
+      try { localStorage.setItem('ex2avmView', avmView); } catch (e) {}
+      document.querySelectorAll('.avm-seg button').forEach(function(o){ o.setAttribute('aria-pressed', o === b ? 'true' : 'false'); });
+      var img = $('avmImg');   // กำลังดูอยู่ → โหลดมุมใหม่ทันที (ไม่ต้องเปิด 360° ซ้ำ)
+      if (avmLiveOn) avmShow(avmUrl('/api/avm/live', 'fps=2&sec=60&w=960'));
+      else if (img.getAttribute('src') && img.style.display !== 'none') avmSnapLoad('w=1280');
+    };
+  });
+  // ข้อความสถานะ (สีเทา) vs error (สีแดงตามปกติของ .err) — ถ้ามีข้อความอื่นมาเขียนทับ ให้กลับเป็นสีแดง
+  function avmInfo(t){ var e = $('camErr'); e._info = t; e.textContent = t; e.style.color = 'var(--muted)'; }
+  new MutationObserver(function(){ var e = $('camErr'); if (e.textContent !== e._info) e.style.color = ''; })
+    .observe($('camErr'), {childList: true, characterData: true, subtree: true});
   function avmErr(j){
     var e = j && j.error;
     return e === 'moving' ? 'รถกำลังวิ่ง — ใช้ได้เมื่อช้ากว่า 10 กม./ชม.' : e === 'busy' ? 'กำลังใช้งานอยู่ (มีคนดู/อัดอยู่)'
       : e === 'screencap' ? 'จับภาพหน้าจอไม่ได้' : e ? ('ผิดพลาด: ' + e) : 'ทำไม่สำเร็จ';
   }
-  function avmUrl(p, q){ return p + '?t=' + encodeURIComponent(T || '') + '&_=' + Date.now() + (q ? '&' + q : ''); }
+  function avmUrl(p, q){ return p + '?t=' + encodeURIComponent(T || '') + '&view=' + avmView + '&_=' + Date.now() + (q ? '&' + q : ''); }
   function avmShow(src){
     var img = $('avmImg');
     $('avmView').classList.remove('hide');
-    img.onerror = function(){ if (img.getAttribute('src')) $('camErr').textContent = 'โหลดภาพไม่ได้ (รถอาจวิ่งอยู่ หรือมีคนดูสดอยู่แล้ว)'; avmStopLive(); };
+    img.onerror = function(){ if (img.getAttribute('src')) $('camErr').textContent = 'โหลดภาพไม่ได้ (รถอาจวิ่งอยู่)'; avmStopLive(); };
     img.src = src;
   }
   function avmStopLive(){
     avmLiveOn = false; $('avmLive').textContent = 'ดูสด'; $('avmLive').classList.remove('on');
   }
+  var avmBlob = null;
+  // ภาพนิ่งโหลดด้วย fetch เพื่ออ่าน X-Avm-Visible (0 = จอรถไม่ได้แสดงหน้า 360° → ภาพนี้ไม่ใช่กล้อง)
+  function avmSnapLoad(q){
+    var img = $('avmImg'); img.onload = null;
+    return fetch(avmUrl('/api/avm/snap', q), {cache: 'no-store'}).then(function(r){
+      if (!r.ok) return r.json().then(function(j){ throw avmErr(j); }, function(){ throw 'ทำไม่สำเร็จ'; });
+      var vis = r.headers.get('X-Avm-Visible');
+      return r.blob().then(function(b){
+        if (avmBlob) URL.revokeObjectURL(avmBlob);
+        avmBlob = URL.createObjectURL(b);
+        avmShow(avmBlob);
+        $('camErr').textContent = vis === '0' ? 'จอรถไม่ได้แสดงหน้า 360° ตอนนี้ — ภาพนี้คือหน้าจอปกติ' : '';
+      });
+    }).catch(function(e){ $('camErr').textContent = typeof e === 'string' ? e : 'ต่อจอรถไม่ได้'; });
+  }
   $('avmSnap').onclick = function(){
-    avmStopLive(); $('camErr').textContent = 'กำลังเปิดกล้องและถ่ายภาพ…';
-    var img = $('avmImg'); img.onload = function(){ $('camErr').textContent = ''; };
-    avmShow(avmUrl('/api/avm/snap', 'open=1&w=1280'));
+    avmStopLive(); avmInfo('กำลังเปิดกล้องและถ่ายภาพ…');
+    var b = $('avmSnap'); b.disabled = true;
+    avmSnapLoad('open=1&w=1280').then(function(){ b.disabled = false; });
   };
   $('avmLive').onclick = function(){
     if (avmLiveOn) { $('avmImg').removeAttribute('src'); $('avmView').classList.add('hide'); avmStopLive(); return; }
     avmLiveOn = true; $('avmLive').textContent = 'หยุดดู'; $('avmLive').classList.add('on');
-    $('camErr').textContent = 'ดูสด ~2 ภาพ/วิ (60 วิ)';
+    avmInfo('ดูสด ~2 ภาพ/วิ (60 วิ)');
     var img = $('avmImg'); img.onload = null;
     avmShow(avmUrl('/api/avm/live', 'open=1&fps=2&sec=60&w=960'));
     setTimeout(function(){ if (avmLiveOn) avmStopLive(); }, 61000);
@@ -592,7 +632,7 @@ form input{min-width:0}
   $('avmRec').onclick = function(){
     var b = $('avmRec');
     if (b.dataset.rec === '1') { api('POST', '/api/avm/rec', 'on=0').then(avmRender).catch(function(){}); return; }
-    b.disabled = true; $('camErr').textContent = 'กำลังเปิดกล้องและเริ่มอัด…';
+    b.disabled = true; avmInfo('กำลังเปิดกล้องและเริ่มอัด…');
     api('POST', '/api/avm/rec', 'on=1&sec=30').then(function(j){
       if (j.error) { $('camErr').textContent = avmErr(j); return; }
       $('camErr').textContent = ''; avmRender(j);
@@ -613,7 +653,7 @@ form input{min-width:0}
       var row = document.createElement('div'); row.className = 'clip';
       var name = document.createElement('span');
       var d = new Date(c.at);
-      name.textContent = d.toLocaleString('th-TH', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit', second:'2-digit'}) + ' · ' + avmSize(c.size);
+      name.textContent = d.toLocaleString('th-TH', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'}) + ' · ' + avmSize(c.size);
       var play = document.createElement('button'); play.textContent = 'เล่น';
       play.onclick = function(){
         avmStopLive(); $('avmImg').removeAttribute('src');
