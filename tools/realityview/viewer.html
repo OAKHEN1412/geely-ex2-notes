@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>EX2 Reality View (ทดลอง)</title>
+<style>
+  html,body{margin:0;height:100%;background:#0d1117;color:#e6edf3;font-family:-apple-system,"Segoe UI",Tahoma,sans-serif}
+  #wrap{display:grid;grid-template-rows:1fr auto auto;height:100%}
+  #view{position:relative;min-height:0}
+  #view canvas{display:block;width:100%;height:100%}
+  #hud{position:absolute;left:16px;top:12px;font-size:15px;line-height:1.5;text-shadow:0 1px 3px #000}
+  #hud b{font-size:28px}
+  #cams{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:6px;background:#000}
+  #cams video{width:100%;display:block;border-radius:6px}
+  #bar{display:flex;gap:10px;align-items:center;padding:8px 12px;background:#161b22}
+  #bar input[type=range]{flex:1}
+  button{background:#238636;color:#fff;border:0;border-radius:6px;padding:8px 14px;font-size:15px;cursor:pointer}
+  select{background:#21262d;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:6px}
+  .leg span{display:inline-block;width:12px;height:12px;border-radius:3px;margin:0 4px 0 10px;vertical-align:-1px}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="view"><div id="hud"><b id="clock">--:--:--</b><br><span id="cnt"></span>
+    <div class="leg">ระยะ: <span style="background:#9aa4b2"></span>&gt;8 ม.<span style="background:#f2c94c"></span>4–8<span style="background:#f2994a"></span>2–4<span style="background:#eb5757"></span>&lt;2</div></div></div>
+  <div id="cams"><video id="vf" muted playsinline></video><video id="vr" muted playsinline></video></div>
+  <div id="bar">
+    <button id="play">▶ เล่น</button>
+    <input id="seek" type="range" min="0" max="1000" value="0">
+    <select id="spd"><option value="1">1x</option><option value="2" selected>2x</option><option value="4">4x</option><option value="8">8x</option></select>
+    <select id="camsel"><option value="chase">มุมตามหลัง</option><option value="top">มุมบน</option><option value="low">มุมต่ำ</option></select>
+  </div>
+</div>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+const data = await (await fetch('data.json')).json();
+const F = data.frames, fps = data.fps;
+const vf = document.getElementById('vf'), vr = document.getElementById('vr');
+// โหลดวิดีโอทั้งไฟล์เป็น blob → เลื่อนดูได้แม้เซิร์ฟเวอร์ไม่รองรับ Range
+document.getElementById('cnt').textContent = 'กำลังโหลดวิดีโอ…';
+const [bf, br] = await Promise.all(['front_ai.mp4', 'rear_ai.mp4'].map(u => fetch(u).then(r => r.blob())));
+vf.src = URL.createObjectURL(bf); vr.src = URL.createObjectURL(br);
+
+// ---------- ฉาก ----------
+const host = document.getElementById('view');
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(devicePixelRatio); renderer.shadowMap.enabled = true;
+host.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1b2230); scene.fog = new THREE.Fog(0x1b2230, 35, 90);
+const cam = new THREE.PerspectiveCamera(55, 1, 0.1, 300);
+scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x30343c, 1.1));
+const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(-10, 25, 10); sun.castShadow = true;
+sun.shadow.camera.left = sun.shadow.camera.bottom = -30; sun.shadow.camera.right = sun.shadow.camera.top = 30;
+scene.add(sun);
+// ถนน: แกน -z = หน้ารถ
+const road = new THREE.Mesh(new THREE.PlaneGeometry(14, 400), new THREE.MeshStandardMaterial({color:0x3a404b, roughness:0.95}));
+road.rotation.x = -Math.PI/2; road.receiveShadow = true; scene.add(road);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({color:0x252b35}));
+ground.rotation.x = -Math.PI/2; ground.position.y = -0.01; scene.add(ground);
+const lineMat = new THREE.MeshBasicMaterial({color:0xd8dde6});
+for (const x of [-5.4, 5.4]) { const l = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 400), lineMat); l.rotation.x=-Math.PI/2; l.position.set(x,0.01,0); scene.add(l); }
+const dashes = new THREE.Group(); scene.add(dashes);
+for (const x of [-1.8, 1.8]) for (let z = -200; z < 200; z += 9) { const d = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 4), lineMat); d.rotation.x=-Math.PI/2; d.position.set(x,0.01,z); dashes.add(d); }
+
+// รถเรา (ขาว) — ทรงคร่าว ๆ
+function carMesh(color, len=4.3, wid=1.8, h=1.5) {
+  const g = new THREE.Group(), m = new THREE.MeshStandardMaterial({color, roughness:0.45, metalness:0.1});
+  const body = new THREE.Mesh(new THREE.BoxGeometry(wid, h*0.5, len), m); body.position.y = h*0.33; g.add(body);
+  const cab = new THREE.Mesh(new THREE.BoxGeometry(wid*0.86, h*0.42, len*0.55), m); cab.position.set(0, h*0.78, len*0.04); g.add(cab);
+  const glass = new THREE.MeshStandardMaterial({color:0x10151c, roughness:0.2});
+  const ws = new THREE.Mesh(new THREE.BoxGeometry(wid*0.8, h*0.3, 0.05), glass); ws.position.set(0, h*0.8, -len*0.24); g.add(ws);
+  g.traverse(o => { if (o.isMesh) { o.castShadow = true; } });
+  g.userData.mat = m; return g;
+}
+const ego = carMesh(0xf4f6f8, 4.2, 1.8, 1.55); scene.add(ego);
+
+// ---------- วัตถุ ----------
+const SIZE = {car:[1.8,1.5,4.4], truck:[2.4,2.8,7], bus:[2.5,3.2,11], motorcycle:[0.7,1.4,2], bicycle:[0.6,1.5,1.8], person:[0.5,1.7,0.5]};
+const pool = new Map();
+function mk(cls) {
+  const [w,h,l] = SIZE[cls] || SIZE.car;
+  if (cls === 'person') {
+    const m = new THREE.MeshStandardMaterial({color:0x9aa4b2});
+    const g = new THREE.Group(); const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 1.1, 4, 8), m); b.position.y=0.8; g.add(b);
+    const hd = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 8), m); hd.position.y=1.6; g.add(hd);
+    g.traverse(o => o.isMesh && (o.castShadow = true)); g.userData.mat = m; return g;
+  }
+  if (cls === 'car') { const g = carMesh(0x9aa4b2, l, w, h); g.userData.mat.transparent = true; g.userData.mat.opacity = 0.85; return g; }
+  const m = new THREE.MeshStandardMaterial({color:0x9aa4b2, roughness:0.6, transparent:true, opacity:0.85});
+  const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, l), m); b.position.y = h/2; b.castShadow = true;
+  const g = new THREE.Group(); g.add(b); g.userData.mat = m; return g;
+}
+function distColor(d) { return d < 2 ? 0xeb5757 : d < 4 ? 0xf2994a : d < 8 ? 0xf2c94c : 0x9aa4b2; }
+const toWorld = (o) => new THREE.Vector3(o[2], 0, -o[3]);   // ข้อมูล: +z = หน้า → three: -z
+
+function update(fi) {
+  const i = Math.max(0, Math.min(F.length - 2, Math.floor(fi))), a = fi - i;
+  const A = new Map(F[i].o.map(o => [o[0], o])), B = new Map(F[i+1].o.map(o => [o[0], o]));
+  const seen = new Set();
+  for (const [id, o] of A) {
+    const p = toWorld(o), q = B.has(id) ? toWorld(B.get(id)) : p;
+    p.lerp(q, a);                                           // เติมการเคลื่อนไหวระหว่างเฟรม (5fps → ลื่น)
+    let g = pool.get(id); if (!g) { g = mk(o[1]); scene.add(g); pool.set(id, g); }
+    g.visible = true; g.position.lerp(p, g.userData.init ? 0.35 : 1); g.userData.init = true;
+    const [w,,l] = SIZE[o[1]] || SIZE.car;
+    const dx = Math.max(0, Math.abs(g.position.x) - (w/2 + 0.9)), dz = Math.max(0, Math.abs(g.position.z) - (l/2 + 2.1));
+    g.userData.mat.color.setHex(distColor(Math.hypot(dx, dz)));
+    seen.add(id);
+  }
+  for (const [id, g] of pool) if (!seen.has(id)) { g.visible = false; g.userData.init = false; }
+  curV = F[i].v || 0;
+  const t = data.start + i / fps, h = Math.floor(t/3600), m = Math.floor(t/60)%60, s = Math.floor(t%60);
+  document.getElementById('clock').textContent = [h,m,s].map(v => String(v).padStart(2,'0')).join(':');
+  document.getElementById('cnt').textContent = `${F[i].v != null ? Math.round(curV) + ' กม./ชม. · ' : ''}วัตถุรอบรถ ${seen.size} · เฟรม ${i+1}/${F.length}`;
+}
+
+// ---------- กล้อง/เล่น ----------
+const VIEWS = {chase:[0, 10, 14, 0, 0, -8], top:[0, 28, 0.01, 0, 0, -2], low:[3.5, 1.6, 6, 0, 1, -15]};
+let camKey = 'chase';
+document.getElementById('camsel').onchange = e => camKey = e.target.value;
+function resize() { const r = host.getBoundingClientRect(); renderer.setSize(r.width, r.height, false); cam.aspect = r.width / r.height; cam.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+const seek = document.getElementById('seek'), btn = document.getElementById('play'), spd = document.getElementById('spd');
+const setRate = () => { vf.playbackRate = vr.playbackRate = +spd.value; }; spd.onchange = setRate; setRate();
+btn.onclick = () => { if (vf.paused) { vf.play(); vr.play(); btn.textContent = '⏸ หยุด'; } else { vf.pause(); vr.pause(); btn.textContent = '▶ เล่น'; } };
+seek.oninput = () => { vf.currentTime = vr.currentTime = seek.value / 1000 * vf.duration; };
+let curV = 0, dashOff = 0, last = performance.now();
+function loop(now) {
+  const dt = (now - last) / 1000; last = now;
+  if (Math.abs(vr.currentTime - vf.currentTime) > 0.3) vr.currentTime = vf.currentTime;
+  const fi = vf.currentTime * fps; update(fi);
+  if (vf.duration) seek.value = vf.currentTime / vf.duration * 1000;
+  if (!vf.paused) { dashOff = (dashOff + dt * vf.playbackRate * curV / 3.6) % 9; dashes.position.z = dashOff; }
+  const v = VIEWS[camKey]; cam.position.lerp(new THREE.Vector3(v[0], v[1], v[2]), 0.08); cam.lookAt(v[3], v[4], v[5]);
+  renderer.render(scene, cam); requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

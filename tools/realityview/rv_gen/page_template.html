@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reality View จำลอง — ผลประเมิน (Geely EX2)</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#16181d; --mute:#5d6470; --line:#dde1e7; --acc:#0b62d6; --good:#12733b; --bad:#b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#101216; --card:#191c22; --ink:#e9ecf1; --mute:#9aa3b2; --line:#2b303a; --acc:#6aa9ff; --good:#5fd08a; --bad:#ff8a80; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.55 "Segoe UI", "Leelawadee UI", Tahoma, sans-serif; }
+  main { max-width:1500px; margin:0 auto; padding:20px 16px 60px; }
+  h1 { font-size:22px; margin:0 0 4px; } h2 { font-size:17px; margin:28px 0 10px; }
+  p.sub { color:var(--mute); margin:0 0 14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  .bar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:12px; }
+  select, button { font:inherit; color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:7px; padding:6px 10px; }
+  button { cursor:pointer; } button:hover, select:hover { border-color:var(--acc); }
+  button:focus-visible, select:focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
+  .vids { display:grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap:10px; }
+  @media (max-width: 900px) { .vids { grid-template-columns: 1fr; } }
+  figure { margin:0; } figcaption { color:var(--mute); font-size:13px; margin-top:4px; }
+  video, img { width:100%; display:block; border-radius:6px; background:#000; }
+  .tw { overflow-x:auto; }
+  table { border-collapse:collapse; width:100%; font-size:13.5px; font-variant-numeric: tabular-nums; }
+  th, td { padding:6px 9px; border-bottom:1px solid var(--line); text-align:right; white-space:nowrap; }
+  th:first-child, td:first-child { text-align:left; white-space:normal; min-width:230px; }
+  th { color:var(--mute); font-weight:600; position:sticky; top:0; background:var(--card); }
+  tr.src td { color:var(--mute); }
+  .ok { color:var(--good); font-weight:600; } .no { color:var(--bad); font-weight:600; }
+  .samples { display:grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap:10px; }
+  @media (max-width: 900px) { .samples { grid-template-columns: 1fr; } }
+  .note { color:var(--mute); font-size:13px; margin-top:8px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Reality View จำลองจากกล้องรอบคัน Geely EX2 — ผลประเมิน</h1>
+  <p class="sub">กล้องตาปลา 4 ตัว (5 fps) → เรนเดอร์เรขาคณิตมุมบุคคลที่สาม → วาดใหม่ด้วย SD-Turbo · วัดบน GTX 1650 4 GB · รายละเอียดและข้อสรุปอยู่ใน report.md</p>
+
+  <h2>เทียบวิดีโอ (เล่นพร้อมกัน)</h2>
+  <div class="card">
+    <div class="bar">
+      <label>คลิป <select id="clip"></select></label>
+      <label>ผล generative <select id="variant"></select></label>
+      <button id="play" type="button">เล่น / หยุด</button>
+      <button id="back" type="button">◀ เฟรม</button>
+      <button id="fwd" type="button">เฟรม ▶</button>
+      <span id="pos" class="note"></span>
+    </div>
+    <div class="vids">
+      <figure><video id="v0" muted loop playsinline></video><figcaption>กล้องเข้า (หน้า | หลัง / ซ้าย | ขวา)</figcaption></figure>
+      <figure><video id="v1" muted loop playsinline></video><figcaption id="c1"></figcaption></figure>
+      <figure><video id="v2" muted loop playsinline></video><figcaption id="c2"></figcaption></figure>
+    </div>
+  </div>
+
+  <h2>ตารางผล (วัดจริง 300 เฟรม: โพล้เพล้ / รถติดกลางคืน / ลานจอดในอาคาร)</h2>
+  <div class="card tw"><table id="tbl"></table>
+    <p class="note" id="ref"></p>
+    <p class="note">งบเวลา real-time ของกล้องคันนี้ = 200 ms/เฟรม (5 fps) · Tesla อ้าง ~36 fps (28 ms/เฟรม) · "กะพริบ MAD" = ค่าเฉลี่ยผลต่างสัมบูรณ์ระหว่างเฟรมติดกัน (0–255, ต่ำ = นิ่ง) ·
+    "recall วัตถุจริง" = สัดส่วนรถ/คนที่ YOLO เห็นในกล้องเข้า แล้วยังถูกตรวจเจอ ณ ตำแหน่งเดียวกันในภาพผลลัพธ์ · "ไม่มีของจริงรองรับ" = วัตถุที่ตรวจเจอในภาพผลลัพธ์แต่ไม่ตรงกับวัตถุจริงใด (งอก/ผิดที่) · "recall บังเอิญ" = ค่าเดียวกันแต่จับคู่กับวัตถุของเฟรมอื่นในคลิปเดียวกัน — ถ้าใกล้เคียง recall จริง แปลว่าตำแหน่งรถในภาพไม่ได้มาจากของจริง</p>
+  </div>
+
+  <h2>เฟรมตัวอย่าง</h2>
+  <div class="card">
+    <div class="bar"><label>เฟรม <select id="sf"><option>0010</option><option selected>0050</option><option>0090</option></select></label></div>
+    <div class="samples" id="samples"></div>
+  </div>
+</main>
+<script>
+/*DATA*/
+const $ = id => document.getElementById(id);
+const vids = [$("v0"), $("v1"), $("v2")];
+const gens = DATA.streams.filter(s => s !== "geom" && s !== "proxy");
+const srcOf = s => DATA.rows.find(r => r.id === s).src;
+DATA.clips.forEach(c => $("clip").add(new Option(c.slice(0,2)+":"+c.slice(2,4)+":"+c.slice(4), c)));
+gens.forEach(s => $("variant").add(new Option(DATA.label[s] || s, s)));
+function load() {
+  const c = $("clip").value, s = $("variant").value, src = srcOf(s), t = vids[0].currentTime || 0, playing = !vids[0].paused;
+  ["input", src, s].forEach((n, i) => { vids[i].src = `video/${c}_${n}.mp4`; vids[i].currentTime = t; });
+  $("c1").textContent = DATA.label[src]; $("c2").textContent = DATA.label[s];
+  if (playing) vids.forEach(v => v.play());
+  samples();
+}
+function samples() {
+  const c = $("clip").value, s = $("variant").value, f = $("sf").value, box = $("samples"); box.textContent = "";
+  [["input", "กล้องเข้า"], [srcOf(s), DATA.label[srcOf(s)]], [s, DATA.label[s]]].forEach(([n, cap]) => {
+    const fig = document.createElement("figure"), im = new Image(), fc = document.createElement("figcaption");
+    im.src = `samples/${c}_${f}_${n}.jpg`; im.alt = cap; fc.textContent = cap; fig.append(im, fc); box.append(fig);
+  });
+}
+$("clip").onchange = load; $("variant").onchange = load; $("sf").onchange = samples;
+$("play").onclick = () => { const p = vids[0].paused; vids.forEach(v => p ? v.play() : v.pause()); };
+const step = d => { vids.forEach(v => { v.pause(); v.currentTime = Math.max(0, vids[0].currentTime + d / 5); }); };
+$("back").onclick = () => step(-1); $("fwd").onclick = () => step(1);
+vids[0].ontimeupdate = () => { $("pos").textContent = "เฟรม " + Math.round(vids[0].currentTime * 5);
+  for (const v of vids.slice(1)) if (Math.abs(v.currentTime - vids[0].currentTime) > 0.25) v.currentTime = vids[0].currentTime; };
+// ตาราง
+const cols = [["label","สตรีม"],["geom_ms","เรขาคณิต ms"],["unet_ms","UNet ms"],["vae_ms","VAE ms"],["total_ms","รวม ms/เฟรม"],["fps","fps"],["vram","VRAM MB"],
+  ["t_mad","กะพริบ MAD"],["t_ssim","SSIM ข้ามเฟรม"],["t_lpips","LPIPS ข้ามเฟรม"],["f_ssim","SSIM เทียบต้นทาง"],["obj_recall","recall วัตถุจริง"],["obj_recall_chance","recall บังเอิญ"],["dets_per_frame","วัตถุที่เจอ/เฟรม"],["unsupported_per_frame","ไม่มีของจริงรองรับ/เฟรม"]];
+const tb = $("tbl"), hr = tb.insertRow();
+cols.forEach(([k, h]) => { const th = document.createElement("th"); th.textContent = h; hr.append(th); });
+DATA.rows.forEach(r => { const tr = tb.insertRow(); if (r.id === "geom" || r.id === "proxy") tr.className = "src";
+  cols.forEach(([k]) => { const td = tr.insertCell(); let v = r[k];
+    if (k === "obj_recall" || k === "obj_recall_chance") v = (v * 100).toFixed(1) + "%"; else if (k === "fps") { td.className = r.total_ms <= 200 ? "ok" : "no"; v = v.toFixed(2); }
+    else if (typeof v === "number" && !Number.isInteger(v)) v = v.toFixed(k.startsWith("t_ssim") || k.endsWith("ssim") || k.endsWith("lpips") ? 3 : (k.endsWith("_ms") ? 0 : 2));
+    else if ((k === "unet_ms" || k === "vae_ms") && !r.gen_ms) v = "–"; else if (v === undefined) v = "–";
+    td.textContent = v; }); });
+$("ref").textContent = `อ้างอิง ภาพกล้องจริง (ตาราง 4 กล้อง): MAD ${DATA.input.t_mad.toFixed(2)} · SSIM ข้ามเฟรม ${DATA.input.t_ssim.toFixed(3)} · LPIPS ข้ามเฟรม ${DATA.input.t_lpips.toFixed(3)} — ` +
+  `ขั้นเรขาคณิต: depth ${DATA.gm.depth} ms, render ${DATA.gm.render} ms, YOLO (เฉพาะ proxy) ${DATA.gm.yolo} ms`;
+$("variant").value = "g_s1_512"; load();
+</script>
+</body>
+</html>

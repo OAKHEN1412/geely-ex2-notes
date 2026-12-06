@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reality View รอบ 2 — วิธีที่อ่านง่ายและตรงความจริง</title>
+<style>
+  :root { --bg:#14161a; --panel:#1c1f25; --line:#2c313a; --text:#e6e8ec; --mut:#9aa1ad; --acc:#7fb4ff; --ok:#7ad69a; --bad:#ff9a8a; }
+  @media (prefers-color-scheme: light) { :root { --bg:#f6f7f9; --panel:#ffffff; --line:#dde1e7; --text:#1b1e24; --mut:#5d6572; --acc:#1d5fc4; --ok:#177a3e; --bad:#b3311f; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.6 "Segoe UI", "Leelawadee UI", Tahoma, sans-serif; }
+  main { max-width:1180px; margin:0 auto; padding:28px 20px 60px; }
+  h1 { font-size:24px; margin:0 0 6px; text-wrap:balance; }
+  h2 { font-size:18px; margin:34px 0 10px; }
+  p { margin:8px 0; max-width:78ch; }
+  .mut { color:var(--mut); font-size:13px; }
+  a { color:var(--acc); }
+  .verdict { background:var(--panel); border:1px solid var(--line); border-left:4px solid var(--acc); border-radius:8px; padding:14px 18px; margin:16px 0; }
+  .verdict ul { margin:6px 0 0; padding-left:20px; }
+  figure { margin:18px 0; }
+  figcaption { font-weight:600; margin-bottom:6px; }
+  video, img { width:100%; height:auto; display:block; border-radius:8px; border:1px solid var(--line); background:#000; }
+  .scroll { overflow-x:auto; border:1px solid var(--line); border-radius:8px; background:var(--panel); }
+  table { border-collapse:collapse; width:100%; min-width:900px; font-size:13.5px; }
+  th, td { padding:8px 10px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
+  th { color:var(--mut); font-weight:600; font-size:12.5px; }
+  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  tr.r2 td:first-child { font-weight:600; }
+  td.ok { color:var(--ok); } td.bad { color:var(--bad); }
+  tr:last-child td { border-bottom:0; }
+  .cols { display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:16px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:14px 16px; }
+  .card h3 { margin:0 0 6px; font-size:15px; }
+  .card p { margin:4px 0; font-size:14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Reality View รอบ 2 — หาวิธีที่ทั้งอ่านง่ายและตรงความจริง</h1>
+  <p class="mut">คลิปกล้องรอบคัน Geely EX2 ชุดเดิม 300 เฟรม (3 ฉาก × 100 เฟรม, 5 fps) · วัดบน GTX 1650 4 GB · เกณฑ์ชุดเดียวกับรอบ 1</p>
+
+  <div class="verdict">
+    <strong>ข้อสรุป</strong>
+    <ul>
+      <li><strong>วิธี C (ลูกผสม)</strong> ให้ภาพที่อ่านออกและไม่แต่งเรื่อง: ฉากนิ่งเป็นพิกเซลจากกล้องจริง รถและคนเป็นโมเดลที่วางตามผลตรวจจับ — ไม่มีรถบรรทุกงอก ไม่เปลี่ยนลานจอดเป็นถนน</li>
+      <li>ความเร็วผ่านงบ 200 ms เมื่อใช้ YOLO11s (ดูตาราง) และเบากว่า SD-Turbo หลายเท่า ใช้ VRAM ราว 0.5 GB</li>
+      <li>ยังไม่ถึงระดับ Tesla: ตำแหน่งรถยังคลาดเพราะคาลิเบรตด้วยตา, โมเดลรถหยาบ, ลานจอดที่มีเสาชิดรถยังบิดเบี้ยว</li>
+    </ul>
+  </div>
+
+  <h2>ภาพเทียบ 3 ฉาก × 7 วิธี</h2>
+  <figure><img src="montage.jpg" alt="ภาพเทียบ 3 ฉาก: กล้องจริง, รอบ 1 geom/proxy/SD-Turbo, รอบ 2 bowl/asset/hybrid"></figure>
+
+  <h2>วิดีโอเทียบ</h2>
+  <p class="mut">แถวบน: กล้องจริง | รอบ 1 geom | รอบ 1 SD-Turbo · แถวล่าง: รอบ 2 A ชาม | B โลกจำลอง | C ลูกผสม</p>
+  @@VIDEOS@@
+
+  <h2>ตัวเลขที่วัดได้</h2>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>วิธี</th><th class="num">ms/เฟรม</th><th class="num">fps</th><th class="num">VRAM MB</th><th class="num">กะพริบ MAD</th><th class="num">YOLO recall / บังเอิญ %</th><th class="num">บนผนังชาม recall / บังเอิญ %</th><th class="num">โมเดล recall / บังเอิญ %</th><th class="num">ไม่มีของจริงรองรับ/เฟรม</th></tr></thead>
+    <tbody>
+    @@ROWS@@
+    </tbody>
+  </table>
+  </div>
+  <p class="mut">ms/เฟรม สีเขียว = อยู่ในงบ 200 ms (5 fps). recall = วัตถุจริงที่ YOLO เห็นในกล้อง ยังปรากฏถูกตำแหน่งในภาพผลลัพธ์กี่ %; "บังเอิญ" = จับคู่กับเป้าของเฟรมอื่น (ห่าง 37 เฟรม) ถ้าสองค่าใกล้กันแปลว่าภาพไม่ได้ผูกกับความจริง.
+  "บนผนังชาม" = เทียบกับตำแหน่งที่ชามวาดวัตถุไกลจริง ๆ. "โมเดล" = เทียบกรอบของโมเดลที่วาดกับเป้าโดยตรง (ตัวตรวจจับตัวเดียวกับที่สร้างเป้า จึงวัดได้แค่ความหน่วงและการเกลี่ยของตัวติดตาม ไม่ได้วัดความผิดของตัวตรวจจับ).</p>
+
+  <h2>เวลาแต่ละขั้น (ms, เฉลี่ย 300 เฟรม)</h2>
+  <div class="scroll"><table style="min-width:420px"><thead><tr><th>ขั้น</th><th class="num">YOLO11m</th><th class="num">YOLO11s</th></tr></thead><tbody>@@STAGES@@</tbody></table></div>
+
+  <h2>สามวิธีทำงานอย่างไร</h2>
+  <div class="cols">
+    <div class="card"><h3>A — ชามปรับรูป</h3><p>พื้นเป็นภาพจากกล้องฉายลงระนาบ ส่วนที่ไกลกว่าสิ่งกีดขวางแรกวาดบนผนังตั้ง รัศมีผนังแต่ละทิศมาจากการแบ่งส่วนพื้นด้วย SegFormer</p><p class="mut">ทุกพิกเซลมาจากกล้องจริง แต่รถที่อยู่ชิดจะถูกยืดบนผนัง</p></div>
+    <div class="card"><h3>B — โลกจำลอง</h3><p>แสดงพื้นจริงเฉพาะเขตที่ว่าง ขอบสิ่งกีดขวางเป็นแถบสีฟ้า รถและคนเป็นโมเดลจาก YOLO + ตัวติดตามในพิกัดรอบรถ</p><p class="mut">สะอาดที่สุด แต่ไม่มีบริบทรอบข้าง</p></div>
+    <div class="card"><h3>C — ลูกผสม</h3><p>ลบพิกเซลของรถ/คนที่ตรวจเจอออกจากฉาก ให้ชามวาดเฉพาะสิ่งนิ่ง (ถนน ตึก ท้องฟ้า) แล้ววางโมเดลแทนที่ตำแหน่งเดิม</p><p class="mut">โครงสร้างเดียวกับ visualization แบบ occupancy + assets</p></div>
+  </div>
+  <p class="mut">รายละเอียด ข้อจำกัด และสิ่งที่ต้องการเพิ่ม อยู่ใน <a href="report.md">report.md</a></p>
+</main>
+</body>
+</html>
