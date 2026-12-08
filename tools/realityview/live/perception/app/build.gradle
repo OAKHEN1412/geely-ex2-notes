@@ -1,0 +1,57 @@
+plugins {
+    id 'com.android.application'
+}
+
+// rv_live_calib.json is the single source of truth in ../../fixtures: copied into generated assets at build time (not forked).
+def genAssets = layout.buildDirectory.dir('gen-assets')
+tasks.register('copyCalib', Copy) {
+    from('../../fixtures/rv_live_calib.json')
+    into(genAssets)
+}
+
+android {
+    namespace 'com.oakhen.perception'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'com.oakhen.perception'
+        minSdk 28
+        targetSdk 28          // head unit = Android 9: legacy storage (/sdcard, /data/local/tmp) like the bench app
+        versionCode 1
+        versionName '1.0'
+        // Head unit = ARM; x86_64 only so the same APK runs on the EX2_A9 emulator.
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' }
+    }
+
+    buildTypes {
+        // debug build (debug key) is what deploy_live.sh installs; it is debuggable so `run-as` can place the model.
+        release { minifyEnabled false }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    sourceSets {
+        main.java.srcDirs += '../../geom-java/src/main/java'      // shared plain-Java pipeline (Calib, Detector, Ego, KTracker, MiniJson, Geometry ...)
+        main.assets.srcDirs += genAssets
+    }
+
+    aaptOptions { noCompress 'tflite' }     // memory-map the models
+
+    packagingOptions {
+        jniLibs { useLegacyPackaging = true }
+    }
+
+    testOptions { unitTests.returnDefaultValues = true }
+}
+
+preBuild.dependsOn 'copyCalib'
+
+dependencies {
+    implementation 'org.tensorflow:tensorflow-lite:2.16.1'
+    implementation 'org.tensorflow:tensorflow-lite-gpu:2.16.1'
+    implementation 'org.tensorflow:tensorflow-lite-gpu-api:2.16.1'
+    testImplementation 'junit:junit:4.13.2'
+}

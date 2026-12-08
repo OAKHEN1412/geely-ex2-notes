@@ -9,8 +9,9 @@ import numpy as np, cv2
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
-R2 = os.environ.get("FT_ROUND") == "2"                 # รอบ 2: FT_ROUND=2 -> ผลลง _drive/ft_eval_r2, คลิปกลางวันเพิ่มจาก EX2_CLIPS (โฟลเดอร์คั่นด้วย ;)
-OUT = os.path.join(REPO, "_drive", "ft_eval_r2" if R2 else "ft_eval")
+R2 = os.environ.get("FT_ROUND") in ("2", "3")          # รอบ 2: FT_ROUND=2 -> ผลลง _drive/ft_eval_r2, คลิปกลางวันเพิ่มจาก EX2_CLIPS (โฟลเดอร์คั่นด้วย ;)
+R3 = os.environ.get("FT_ROUND") == "3"                 # รอบ 3: FT_ROUND=3 -> ผลลง _drive/ft_eval_r3 (ใช้กฎรอบ 2 ทั้งหมด + คลิปใหม่ 4-6 ธ.ค.)
+OUT = os.path.join(REPO, "_drive", "ft_eval_r3" if R3 else "ft_eval_r2" if R2 else "ft_eval")
 DS = os.path.join(OUT, "dataset")
 CAMS = ("front", "rear", "left", "right")
 CELL = {"front": (0, 0), "rear": (768, 0), "left": (0, 480), "right": (768, 480)}
@@ -59,13 +60,20 @@ SPLIT_R2 = {
 }
 if R2: SPLIT.update({D3 + k: v for k, v in SPLIT_R2.items()})
 NIGHT_TEST = ("180913", "181513", "181914"); DAY_TEST = tuple(D3 + k for k in ("132156", "132456", "132556", "144124", "144224", "144625"))
-is_day = lambda clip: "_" in clip
+# ---- รอบ 3: คลิปใหม่ 4-6 ธ.ค. (คีย์ = YYYYMMDD_HHMMSS) ทั้งหมดเป็น train (val/test ของรอบ 2 ไม่เปลี่ยน, gold ไม่แตะ). คัดจาก r3/survey3.py: ขับจริง (ไม่ใช่จอดนิ่ง) เน้นรถใหญ่/บัส/มอเตอร์ไซค์/คน + กลางคืน + ลานจอดแสงน้อย
+R3_DAY = ("20261204_081840 20261204_082240 20261204_082340 20261204_082640 20261204_112541 20261204_113242 20261204_025110 20261204_025210 "
+          "20261206_150124 20261206_150825 20261206_153018 20261206_154419 20261206_155620 20261206_161222").split()
+R3_NIGHT = ("20261204_202959 20261204_203559 20261204_205031 20261204_205131 20261204_205841 20261204_220158 "
+            "20261205_201249 20261205_201349 20261205_201849 20261205_210527 20261205_215230 20261206_210524 20261206_205723 "
+            "20261206_161422 20261206_162323").split()                       # 161422, 162323 = ลานจอดในร่ม (แสงน้อย) ช่วงเย็น และ 205723 = ลานจอดกลางคืน -> นับเป็น "กลางคืน" ตอน clean()
+if R3: SPLIT.update({k: [("train", 0, 999)] for k in R3_DAY + R3_NIGHT})
+is_day = lambda clip: "_" in clip and clip not in R3_NIGHT
 PARKED = {D3 + k for k in ("124621", "132857", "133057", "133257", "133754", "133954", "134154", "134354", "145025", "145325")}
 
 
 def sub_of(clip):
     """รอบ 2: ใช้เฟรม train ทุก ๆ กี่เฟรม (ของเฟรมที่ตัดมาแล้ว stride 2): ขับ = 2 (ห่าง 0.8 วิ), จอดนิ่ง = 8 (ฉากเดิมซ้ำ ๆ)"""
-    return 8 if clip in PARKED else 2
+    return 8 if clip in PARKED else 3 if clip in R3_DAY + R3_NIGHT else 2             # รอบ 3: คลิปใหม่ใช้ทุก 3 เฟรม (1.2 วิ) กันภาพซ้ำ/คุมเวลาเทรน
 
 
 def clips():

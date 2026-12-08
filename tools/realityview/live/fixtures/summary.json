@@ -1,0 +1,42 @@
+{
+ "tracker_night": {
+  "frames": 70,
+  "frames_with_confirmed_tracks": 68,
+  "max_ids": 78
+ },
+ "tracker_day": {
+  "frames": 70,
+  "frames_with_confirmed_tracks": 64,
+  "max_ids": 31
+ },
+ "ego_cases": {
+  "n": 25,
+  "objects": 204
+ },
+ "numpy_ref_vs_rv3_ego_worst_m": 1.769079101876514e-06,
+ "raw_pipeline_vs_original_views": {
+  "mean_abs": 0.6354509320175439,
+  "p99": 2.0,
+  "max": 22,
+  "note": "synthetic raw built from the dashcam cells (4:2:2 chroma sharing + 8-bit rounding) vs rv3's GeomStage.views on the same cells"
+ },
+ "raw_pipeline_detections": {
+  "raw_path": [
+   1,
+   0,
+   0,
+   2
+  ],
+  "original_path": [
+   1,
+   0,
+   0,
+   2
+  ]
+ },
+ "decoder_vs_ultralytics": {
+  "n_ultra": 5,
+  "n_numpy": 5,
+  "max_abs_box_diff_px": 7.62939453125e-06
+ }
+}

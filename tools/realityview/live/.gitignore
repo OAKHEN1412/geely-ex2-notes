@@ -1,0 +1,27 @@
+# generated / heavy artefacts of the live kit (see README) - never commit
+*.tflite
+*.onnx
+*.pt
+*.png
+*.jpg
+*.npy
+*.yuyv
+fixtures/*.bin
+bench/app/build/
+bench/build/
+bench/.gradle/
+bench/local.properties
+bench/app/src/main/assets/sample_view.png
+bench/hs_err_pid*.log
+geom-java/build/
+geom-java/.gradle/
+hs_err_pid*.log
+__pycache__/
+replay_pid*.log
+perception/app/build/
+perception/build/
+perception/.gradle/
+perception/local.properties
+# tiny reduction models (2 KB, made by perception/tools/make_postproc.py) ARE part of the app source
+!perception/app/src/main/assets/post_std.tflite
+!perception/app/src/main/assets/post_split.tflite

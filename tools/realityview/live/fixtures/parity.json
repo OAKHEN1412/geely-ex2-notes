@@ -1,0 +1,264 @@
+{
+ "n_images": 50,
+ "reference": "C:\\Users\\Pishe\\Desktop\\geely-ex2-notes\\_build\\models\\ex2_finetune_r2\\yolo11s_ex2_r2b.pt",
+ "models": {
+  "yolo11s_r2b_384x640_fp16.tflite": {
+   "info": {
+    "in_dtype": "float32",
+    "out_dtype": [
+     "float32"
+    ],
+    "in_shape": [
+     1,
+     384,
+     640,
+     3
+    ],
+    "out_shape": [
+     [
+      1,
+      84,
+      5040
+     ]
+    ],
+    "py_ms_per_img": 80.9
+   },
+   "size_mb": 18.15,
+   "day_0.35": {
+    "ref_boxes": 123,
+    "test_boxes": 123,
+    "recall": 1.0,
+    "precision": 1.0,
+    "mean_iou": 0.9997
+   },
+   "night_0.55": {
+    "ref_boxes": 83,
+    "test_boxes": 83,
+    "recall": 1.0,
+    "precision": 1.0,
+    "mean_iou": 0.9998
+   },
+   "AP50_vs_pt@0.35": 1.0,
+   "mean_abs_score_diff": 0.0
+  },
+  "yolo11s_r2b_384x640_fp32.tflite": {
+   "info": {
+    "in_dtype": "float32",
+    "out_dtype": [
+     "float32"
+    ],
+    "in_shape": [
+     1,
+     384,
+     640,
+     3
+    ],
+    "out_shape": [
+     [
+      1,
+      84,
+      5040
+     ]
+    ],
+    "py_ms_per_img": 80.0
+   },
+   "size_mb": 36.17,
+   "day_0.35": {
+    "ref_boxes": 123,
+    "test_boxes": 123,
+    "recall": 1.0,
+    "precision": 1.0,
+    "mean_iou": 1.0
+   },
+   "night_0.55": {
+    "ref_boxes": 83,
+    "test_boxes": 83,
+    "recall": 1.0,
+    "precision": 1.0,
+    "mean_iou": 1.0
+   },
+   "AP50_vs_pt@0.35": 1.0,
+   "mean_abs_score_diff": 0.0
+  },
+  "yolo11s_r2b_384x640_int8_split.tflite": {
+   "info": {
+    "in_dtype": "float32",
+    "out_dtype": [
+     "float32",
+     "float32"
+    ],
+    "in_shape": [
+     1,
+     384,
+     640,
+     3
+    ],
+    "out_shape": [
+     [
+      1,
+      80,
+      5040
+     ],
+     [
+      1,
+      64,
+      5040
+     ]
+    ],
+    "py_ms_per_img": 76.5
+   },
+   "size_mb": 9.5,
+   "day_0.35": {
+    "ref_boxes": 123,
+    "test_boxes": 116,
+    "recall": 0.9106,
+    "precision": 0.9655,
+    "mean_iou": 0.95
+   },
+   "night_0.55": {
+    "ref_boxes": 83,
+    "test_boxes": 82,
+    "recall": 0.8916,
+    "precision": 0.9024,
+    "mean_iou": 0.9611
+   },
+   "AP50_vs_pt@0.35": 0.9704,
+   "mean_abs_score_diff": null
+  },
+  "yolo11s_r2b_384x640_int8io_split.tflite": {
+   "info": {
+    "in_dtype": "int8",
+    "out_dtype": [
+     "int8",
+     "int8"
+    ],
+    "in_shape": [
+     1,
+     384,
+     640,
+     3
+    ],
+    "out_shape": [
+     [
+      1,
+      80,
+      5040
+     ],
+     [
+      1,
+      64,
+      5040
+     ]
+    ],
+    "py_ms_per_img": 83.1
+   },
+   "size_mb": 9.5,
+   "day_0.35": {
+    "ref_boxes": 123,
+    "test_boxes": 116,
+    "recall": 0.9106,
+    "precision": 0.9655,
+    "mean_iou": 0.95
+   },
+   "night_0.55": {
+    "ref_boxes": 83,
+    "test_boxes": 82,
+    "recall": 0.8916,
+    "precision": 0.9024,
+    "mean_iou": 0.9611
+   },
+   "AP50_vs_pt@0.35": 0.9704,
+   "mean_abs_score_diff": null
+  },
+  "yolo11s_r2b_384x640_split_fp16.tflite": {
+   "info": {
+    "in_dtype": "float32",
+    "out_dtype": [
+     "float32",
+     "float32"
+    ],
+    "in_shape": [
+     1,
+     384,
+     640,
+     3
+    ],
+    "out_shape": [
+     [
+      1,
+      80,
+      5040
+     ],
+     [
+      1,
+      64,
+      5040
+     ]
+    ],
+    "py_ms_per_img": 87.2
+   },
+   "size_mb": 18.12,
+   "day_0.35": {
+    "ref_boxes": 123,
+    "test_boxes": 123,
+    "recall": 1.0,
+    "precision": 1.0,
+    "mean_iou": 0.9997
+   },
+   "night_0.55": {
+    "ref_boxes": 83,
+    "test_boxes": 83,
+    "recall": 1.0,
+    "precision": 1.0,
+    "mean_iou": 0.9998
+   },
+   "AP50_vs_pt@0.35": 1.0,
+   "mean_abs_score_diff": null
+  },
+  "yolo11s_r2b_384x640_split_fp32.tflite": {
+   "info": {
+    "in_dtype": "float32",
+    "out_dtype": [
+     "float32",
+     "float32"
+    ],
+    "in_shape": [
+     1,
+     384,
+     640,
+     3
+    ],
+    "out_shape": [
+     [
+      1,
+      80,
+      5040
+     ],
+     [
+      1,
+      64,
+      5040
+     ]
+    ],
+    "py_ms_per_img": 81.8
+   },
+   "size_mb": 36.11,
+   "day_0.35": {
+    "ref_boxes": 123,
+    "test_boxes": 123,
+    "recall": 1.0,
+    "precision": 1.0,
+    "mean_iou": 1.0
+   },
+   "night_0.55": {
+    "ref_boxes": 83,
+    "test_boxes": 83,
+    "recall": 1.0,
+    "precision": 1.0,
+    "mean_iou": 1.0
+   },
+   "AP50_vs_pt@0.35": 1.0,
+   "mean_abs_score_diff": null
+  }
+ }
+}
