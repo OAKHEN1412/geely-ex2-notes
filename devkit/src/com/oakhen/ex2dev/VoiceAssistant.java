@@ -106,6 +106,7 @@ final class VoiceAssistant {
         setUi(VoiceMascot.LISTENING, "", "กำลังฟัง…");
         warmTts(app);
         warmApps(app);
+        ClaudeCode.warm(app);   // ปลุก Termux ระหว่างผู้ใช้พูด
         if (app.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             Log.w(TAG, "ยังไม่มีสิทธิ์ RECORD_AUDIO → ขอสิทธิ์ (หรือ adb shell pm grant " + app.getPackageName() + " android.permission.RECORD_AUDIO)");
             askPermission(app);
@@ -280,25 +281,75 @@ final class VoiceAssistant {
         new Thread(new Runnable() {
             public void run() {
                 try {
-                    VoiceIntent v = VoiceIntent.parse(heard);
-                    boolean llmFailed = false;
-                    if (v.kind == VoiceIntent.Kind.UNKNOWN) {
-                        if (VoiceLlm.available(app)) {
-                            String[] err = new String[1];
-                            VoiceIntent l = VoiceLlm.ask(app, heard, err);
-                            if (l != null) v = l; else llmFailed = true;
-                        } else {
-                            Log.i(TAG, "ไม่มี key LLM (ไม่ได้ฝังตอน build) → ไม่เข้าใจ");
+                    long t0 = android.os.SystemClock.elapsedRealtime();
+                    final VoiceIntent v0 = VoiceIntent.parse(heard);
+                    boolean matched = v0.kind != VoiceIntent.Kind.UNKNOWN;
+                    List<VoiceRoute.Route> plan = VoiceRoute.plan(heard, matched, v0.kind.name(), ClaudeCode.ready(app), ClaudeAgent.enabled(app), VoiceLlm.available(app));
+                    Log.i(TAG, "intent = " + v0 + " · route " + plan);
+                    final boolean[] aiFailed = {false};
+                    VoiceRoute.Result res = VoiceRoute.run(plan, new VoiceRoute.Handler() {
+                        public VoiceRoute.Out run(VoiceRoute.Route r) throws Exception {
+                            switch (r) {
+                                case LOCAL:
+                                    if (v0.kind == VoiceIntent.Kind.OPEN_APP && findApp(app, v0.text) == null) return null;   // ชื่อแอปไม่ตรง → ให้สมองคิดต่อ
+                                    execute(app, v0, gen, false);
+                                    return new VoiceRoute.Out(true, null);   // execute แสดง/พูดผลเอง
+                                case KEYWORD:
+                                    execute(app, v0, gen, false);
+                                    return new VoiceRoute.Out(true, null);
+                                case CLAUDE: {
+                                    main().post(new Runnable() { public void run() { if (gen == sGen && sPhase == THINK) setUi(VoiceMascot.THINKING, null, "Claude กำลังทำ…"); } });
+                                    ClaudeCode.Res cc = ClaudeCode.askSync(app, heard, VoiceRoute.CLAUDE_TIMEOUT_MS + 3000);
+                                    if (cc.error != null) { Log.w(TAG, "Claude Code ล้ม → สำรอง: " + cc.error); aiFailed[0] = true; return null; }
+                                    String t = VoiceRoute.speakable(cc.text);
+                                    return new VoiceRoute.Out(true, t.isEmpty() ? "เรียบร้อย" : t);
+                                }
+                                case AGENT: {
+                                    String a = ClaudeAgent.askSync(app, heard);
+                                    if (a == null || a.startsWith("⚠️")) { Log.w(TAG, "ClaudeAgent ล้ม: " + a); aiFailed[0] = true; return null; }
+                                    return new VoiceRoute.Out(true, VoiceRoute.speakable(a));
+                                }
+                                case LLM: {
+                                    String[] err = new String[1];
+                                    VoiceIntent l = VoiceLlm.ask(app, heard, err);
+                                    if (l == null) { aiFailed[0] = true; return null; }
+                                    if (l.kind == VoiceIntent.Kind.UNKNOWN) return null;
+                                    Log.i(TAG, "LLM intent = " + l);
+                                    execute(app, l, gen, false);
+                                    return new VoiceRoute.Out(true, null);
+                                }
+                                case NONE:
+                                    return new VoiceRoute.Out(false, aiFailed[0] ? "ถามระบบ AI ไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่" : "ขอโทษ ไม่เข้าใจคำสั่ง ลองพูดใหม่นะ");
+                                default: return null;
+                            }
                         }
-                    }
-                    Log.i(TAG, "intent = " + v);
-                    execute(app, v, gen, llmFailed);
+                    }, VoiceRoute.CLAUDE_TIMEOUT_MS);
+                    Log.i(ClaudeCode.TAG, "voice total " + (android.os.SystemClock.elapsedRealtime() - t0) + "ms route=" + res.route + " tried=" + res.tried);
+                    Log.i(TAG, "ตอบ via " + res.route + " → " + res.out);
+                    if (res.out.text != null) say(gen, res.out.ok, res.out.text);
                 } catch (Throwable t) {
                     Log.w(TAG, "execute", t);
                     say(gen, false, "ขอโทษ ทำไม่สำเร็จ");
                 }
             }
         }, "ex2-voice").start();
+    }
+
+    /** debug: ป้อนข้อความแทนเสียง (VhalProbe --es saidva "...") — ผ่านทุกขั้นหลังฟังเสร็จ (คิด → ทำ → พูด) */
+    static void debugSay(Context ctx, final String text) {
+        final Context app = ctx.getApplicationContext();
+        main().post(new Runnable() {
+            public void run() {
+                sApp = app;
+                cancel();
+                sPhase = LISTEN;
+                int gen = ++sGen;
+                show(app);
+                warmTts(app);
+                warmApps(app);
+                think(gen, text);
+            }
+        });
     }
 
     /** ส่งผลกลับ main thread */

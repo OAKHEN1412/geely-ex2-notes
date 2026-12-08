@@ -1,6 +1,7 @@
 package com.oakhen.ex2dev;
 
 import android.content.Context;
+import android.os.SystemClock;
 import android.util.Log;
 
 import org.json.JSONObject;
@@ -14,7 +15,8 @@ import java.util.concurrent.Executors;
  *    OAKHEN เก็บแค่ "ตั้งแล้ว" + 4 ตัวท้าย ไม่เก็บ token
  *  - คำสั่ง `ex2` ใน Termux = สั่งรถผ่าน OAKHEN ทาง 127.0.0.1:8088 ด้วย token ภายในเครื่อง (ใช้ได้เฉพาะ loopback)
  *  - permission mode = auto (Claude Code ใน Termux มีสิทธิ์แค่แอปธรรมดา: เรียก su ไม่ได้ — ยืนยันบนรถ 30 พ.ย.)
- *  - เสียง: claude -p ข้อความ (stdin) --permission-mode dontAsk --allowedTools "Bash(ex2 *)" → ฟองคำตอบ (ใช้ได้แค่ ex2)
+ *  - เสียง: claude -p ข้อความ (stdin) --permission-mode dontAsk --allowedTools "Bash(ex2 *),WebSearch,WebFetch" → ฟองคำตอบ/พูด
+ *    (สมองหลักของคำสั่งเสียงทั้งสองปุ่ม — ดู VoiceRoute · ใช้ได้แค่ ex2 + ค้นเว็บ · log tag EX2CC มีเวลาแยกส่วน)
  *  - เปิด claude ใน Termux เอง: ค่าเริ่ม auto mode (~/.claude/settings.json defaultMode)
  */
 final class ClaudeCode {
@@ -33,48 +35,8 @@ final class ClaudeCode {
         } catch (Throwable t) { return new JSONObject(); }
     }
 
-    private static final String EX2 =
-            "#!/data/data/com.termux/files/usr/bin/bash\n"
-            + "# ex2 — สั่งรถ Geely EX2 ผ่าน OAKHEN (สร้างโดย OAKHEN · แก้มือจะถูกเขียนทับ)\n"
-            + "T=$(cat \"$HOME/.config/ex2/oakhen-token\" 2>/dev/null) || { echo 'ex2: ยังไม่ได้ตั้งค่า (เปิดสวิตช์หน้าเว็บใน OAKHEN)'; exit 1; }\n"
-            + "U=http://127.0.0.1:8088\n"
-            + "g(){ curl -s -m 15 -H \"X-Token: $T\" \"$U$1\"; echo; }\n"
-            + "c(){ curl -s -m 15 -H \"X-Token: $T\" --data-urlencode \"kind=$1\" --data-urlencode \"value=$2\" \"$U/api/cmd\"; echo; }\n"
-            + "case \"$1\" in\n"
-            + "  status) g /api/live ;;\n"
-            + "  trips) g /api/summary ;;\n"
-            + "  apps) g /api/apps ;;\n"
-            + "  ac|temp|fan|mode|regen|media) c \"$1\" \"$2\" ;;\n"
-            + "  open) shift; c open \"$*\" ;;\n"
-            + "  charger) c charger x ;;\n"
-            + "  plan) shift; c plan \"$*\" ;;\n"
-            + "  *) cat <<'EOF'\n"
-            + "ex2 status              สถานะรถ (ความเร็ว เกียร์ 1=N 2=R 4=P 8=D แบต% ระยะวิ่งได้ ไมล์ แอร์ อุณหภูมิ พัดลม)\n"
-            + "ex2 trips               สรุปเดือนนี้ + 10 ทริปล่าสุด (km, kWh, บาท)\n"
-            + "ex2 ac on|off           แอร์\n"
-            + "ex2 temp 16-32          อุณหภูมิแอร์ (ทีละ 0.5)\n"
-            + "ex2 fan 1-7             พัดลม\n"
-            + "ex2 mode eco|comfort|sport\n"
-            + "ex2 regen low|medium|high\n"
-            + "ex2 media next|previous|play|pause\n"
-            + "ex2 apps                รายชื่อแอปบนจอ\n"
-            + "ex2 open <ชื่อแอป>       เปิดแอป\n"
-            + "ex2 charger             นำทางไปที่ชาร์จใกล้สุด (Google Maps)\n"
-            + "ex2 plan <ปลายทาง>      วางแผนทริป + จุดแวะชาร์จตามแบตจริง แล้วเปิด Maps\n"
-            + "EOF\n"
-            + "  ;;\n"
-            + "esac\n";
-
-    private static final String CLAUDE_MD =
-            "# รถ Geely EX2 (จอ IHU629G, Android 9) — Claude Code ใน Termux\n\n"
-            + "- สั่งรถด้วยคำสั่ง `ex2` เท่านั้น (ดู `ex2 help`) ห้ามเดาค่ารถ ให้อ่านจาก `ex2 status` / `ex2 trips`\n"
-            + "- แบต 39.4 kWh · ช่วงค่าที่สั่งได้: อุณหภูมิ 16–32 °C, พัดลม 1–7\n"
-            + "- เครื่องนี้คือจอรถ: ห้ามลบ/แก้ไฟล์นอก ~ และห้ามติดตั้งอะไรเพิ่มถ้าผู้ใช้ไม่ได้ขอ\n";
-
-    static final String VOICE_PROMPT =
-            "ผู้ใช้พูดสั่งผ่านไมค์ระหว่างขับรถ ข้อความมาจากระบบแปลงเสียงอาจสะกดเพี้ยน ให้ตีความตามบริบทรถ "
-            + "ใช้คำสั่ง ex2 เพื่อสั่งหรืออ่านค่ารถ ทำให้ครบทุกอย่างที่ขอ "
-            + "คำตอบสุดท้ายแสดงเป็นฟองข้อความบนจอ: ภาษาไทยสั้นมาก 1–2 ประโยค ไม่ใช้ markdown";
+    // ข้อความ ex2 / CLAUDE.md / prompt เสียง อยู่ใน ClaudeCodeText (Java ล้วน ทดสอบบนคอมได้)
+    static final String VOICE_PROMPT = ClaudeCodeText.VOICE_PROMPT;
 
     /**
      * ติดตั้ง ex2 + token ภายใน + CLAUDE.md + ค่า auto mode ใน Termux (เรียกซ้ำได้ ไม่ทับ settings อื่นของผู้ใช้)
@@ -83,9 +45,9 @@ final class ClaudeCode {
     static TermuxRun.Result setup(Context app, String localToken) {
         String script = "set -e; umask 077; mkdir -p ~/.config/ex2 ~/.claude ~/ex2\n"
                 + "cat > ~/.config/ex2/oakhen-token\n"     // stdin = token ภายใน
-                + "cat > $PREFIX/bin/ex2 <<'EX2EOF'\n" + EX2 + "EX2EOF\n"
+                + "cat > $PREFIX/bin/ex2 <<'EX2EOF'\n" + ClaudeCodeText.EX2 + "EX2EOF\n"
                 + "chmod 755 $PREFIX/bin/ex2\n"
-                + "cat > ~/ex2/CLAUDE.md <<'MDEOF'\n" + CLAUDE_MD + "MDEOF\n"
+                + "cat > ~/ex2/CLAUDE.md <<'MDEOF'\n" + ClaudeCodeText.CLAUDE_MD + "MDEOF\n"
                 // auto mode เป็นค่าเริ่มต้นตอนเปิด claude เอง + อนุญาต ex2 ไม่ต้องถาม (รวมกับ settings เดิมถ้ามี)
                 + "node -e '\n"
                 + "const fs=require(\"fs\"),f=process.env.HOME+\"/.claude/settings.json\";\n"
@@ -176,27 +138,76 @@ final class ClaudeCode {
         return b.toString();
     }
 
-    static final class Res { String text, error; double cost; }
+    static final class Res { String text, error; double cost; long totalMs, claudeMs, apiMs; int turns; }
 
-    /** claude -p (ข้อความทาง stdin) ใน ~/ex2 · voice=true: ใส่ prompt เสียง + อนุญาต ex2 */
+    /** เวลา (วิ) ที่ Claude Code ถูกตัดทิ้งเองใน Termux ตอนสั่งผ่านเสียง — สั้นกว่าเวลารอฝั่งแอปนิดหน่อย กัน process ค้างกินแบต */
+    static final int VOICE_TIMEOUT_S = 24;
+    static final String VOICE_TOOLS = "Bash(ex2 *),WebSearch,WebFetch";
+
+    /** คำสั่ง shell ที่รันใน Termux (ข้อความผู้ใช้เข้าทาง stdin) — แยกออกมาให้ทดสอบ/อ่านง่าย */
+    static String command(boolean voice) {
+        // ผ่านเสียง: dontAsk + อนุญาตแค่ ex2 และค้นเว็บ (ไม่มีใครกดอนุญาตระหว่างขับ) · auto mode ใช้ตอนผู้ใช้เปิด claude ใน Termux เอง
+        // ccms = เวลา claude จริง (วัดในเครื่อง) พิมพ์ลง stderr เพื่อแยกจากเวลา Termux/RUN_COMMAND ที่ใช้ไปเปล่า ๆ
+        String claude = "claude -p --output-format json --permission-mode dontAsk --max-turns 8 --model haiku"
+                + (voice ? " --append-system-prompt " + shellQuote(VOICE_PROMPT) + " --allowedTools '" + VOICE_TOOLS + "'" : "");
+        return "cd ~/ex2 && S=$(date +%s%N); " + (voice ? "timeout -k 2 " + VOICE_TIMEOUT_S + " " : "") + claude
+                + "; R=$?; echo \"ccms=$(( ($(date +%s%N)-S)/1000000 ))\" >&2; exit $R";
+    }
+
+    /** claude -p (ข้อความทาง stdin) ใน ~/ex2 · voice=true: ใส่ prompt เสียง + อนุญาต ex2/ค้นเว็บ · log EX2CC มีเวลาแยกส่วน */
     static Res prompt(Context app, String text, boolean voice, long timeoutMs) {
-        // ผ่านเสียง: dontAsk + อนุญาตแค่ ex2 (ไม่มีใครกดอนุญาตระหว่างขับ) · auto mode ใช้ตอนผู้ใช้เปิด claude ใน Termux เอง
-        String cmd = "cd ~/ex2 && claude -p --output-format json --permission-mode dontAsk --max-turns 10 --model haiku"
-                + (voice ? " --append-system-prompt " + shellQuote(VOICE_PROMPT) + " --allowedTools 'Bash(ex2 *)'" : "");
-        TermuxRun.Result r = TermuxRun.run(app, cmd, text, timeoutMs);
+        long t0 = SystemClock.elapsedRealtime();
+        TermuxRun.Result r = TermuxRun.run(app, command(voice), text, timeoutMs);
+        long t1 = SystemClock.elapsedRealtime();
         Res res = new Res();
-        if (r.fail != null) { res.error = r.fail; return res; }
+        res.totalMs = t1 - t0;
+        java.util.regex.Matcher cm = java.util.regex.Pattern.compile("ccms=(\\d+)").matcher(r.err == null ? "" : r.err);
+        res.claudeMs = cm.find() ? Long.parseLong(cm.group(1)) : -1;
+        if (r.fail != null) { res.error = r.fail; logTime(res, "FAIL " + r.fail); return res; }
         try {
             String out = r.out.trim();
             JSONObject j = new JSONObject(out.substring(out.indexOf('{')));
             res.text = j.optString("result", "").trim();
             res.cost = j.optDouble("total_cost_usd", 0);
+            res.apiMs = j.optLong("duration_api_ms", -1);
+            res.turns = j.optInt("num_turns", 0);
             if (j.optBoolean("is_error")) res.error = res.text.isEmpty() ? "Claude Code ผิดพลาด" : res.text;
         } catch (Throwable t) {
-            res.error = "อ่านผล Claude Code ไม่ได้ (exit " + r.exit + ") " + (r.err.length() > 200 ? r.err.substring(0, 200) : r.err);
+            res.error = r.exit == 124 || r.exit == 137 ? "Claude Code ช้าเกินไป" : "อ่านผล Claude Code ไม่ได้ (exit " + r.exit + ") " + (r.err.length() > 200 ? r.err.substring(0, 200) : r.err);
         }
-        Log.i(TAG, "prompt → " + (res.error != null ? "ERR " + res.error : res.text));
+        logTime(res, res.error != null ? "ERR " + res.error : res.text);
         return res;
+    }
+
+    /** EX2CC time: total = ตั้งแต่ส่งเข้า Termux ถึงได้ผล · claude = เวลา claude จริงใน Termux · api = เวลาเรียก API ของ claude · overhead = total-claude (Termux dispatch) */
+    private static void logTime(Res r, String what) {
+        Log.i(TAG, "time total=" + r.totalMs + "ms claude=" + r.claudeMs + "ms api=" + r.apiMs + "ms turns=" + r.turns
+                + (r.claudeMs >= 0 ? " termuxOverhead=" + (r.totalMs - r.claudeMs) + "ms" : "") + " cost=$" + r.cost);
+        Log.i(TAG, "prompt → " + what);
+    }
+
+    private static volatile long sWarmAt;
+
+    /**
+     * อุ่นเครื่องตอนเริ่มฟังเสียง (ระหว่างผู้ใช้พูด ~3-5 วิ): ปลุก Termux + โหลดไฟล์ claude (proot) เข้าแคชหน้า เพื่อให้รอบจริงเริ่มเร็วขึ้น
+     * ไม่ใช้ token · ไม่ซ้ำภายใน 3 นาที · ไม่รัน setup (ติดตั้งแล้วจากตอนใส่ token)
+     */
+    static void warm(final Context ctx) {
+        final Context app = ctx.getApplicationContext();
+        if (!ready(app) || SystemClock.elapsedRealtime() - sWarmAt < 180000 && sWarmAt != 0) return;
+        sWarmAt = SystemClock.elapsedRealtime();
+        POOL.execute(new Runnable() {
+            public void run() {
+                long t = SystemClock.elapsedRealtime();
+                TermuxRun.Result r = TermuxRun.run(app, "cd ~/ex2 && timeout 20 claude --version", null, 25000);
+                Log.i(TAG, "warm " + (SystemClock.elapsedRealtime() - t) + "ms → " + (r.ok() ? r.out.trim() : r.toString()));
+            }
+        });
+    }
+
+    /** เสียง → Claude Code (บนเธรดผู้เรียก — ห้ามเรียกบน main) · timeoutMs = เวลารอฝั่งแอป */
+    static Res askSync(Context app, String said, long timeoutMs) {
+        return prompt(app.getApplicationContext(), said, true, timeoutMs);
     }
 
     private static String shellQuote(String s) { return "'" + s.replace("'", "'\\''") + "'"; }
@@ -206,7 +217,7 @@ final class ClaudeCode {
         final Context app = ctx.getApplicationContext();
         POOL.execute(new Runnable() {
             public void run() {
-                Res r = prompt(app, said, true, 120000);
+                Res r = prompt(app, said, true, 120000);   // (ทางเดิม: ปุ่มอื่นที่ยังเรียก ask() ตรง ๆ)
                 String out = r.error != null ? "⚠️ " + r.error : r.text.isEmpty() ? "✓" : r.text;
                 VoiceCmd.show(app, out, Math.max(4000, Math.min(12000, out.length() * 120L)));
             }

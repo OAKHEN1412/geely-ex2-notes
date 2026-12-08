@@ -47,6 +47,18 @@ public class DevService extends Service {
             try { BleServer.boot(app); } catch (Throwable t) { Log.e(TAG, "BleServer", t); }   // แอป iPhone ทาง BLE (ค่าเริ่มปิด)
             try { UsbPower.boot(app); } catch (Throwable t) { Log.e(TAG, "UsbPower", t); }   // ชาร์จพ็อกเก็ต Wi-Fi อัตโนมัติ (ค่าเริ่มเปิด)
             try { TailscaleCar.boot(app); } catch (Throwable t) { Log.e(TAG, "Tailscale", t); }   // เข้ารถจากทุกที่ผ่าน tailnet (ค่าเริ่มปิด)
+            // หลังรีบูตเต็ม: กดปุ่ม ADB ใน Dialer แล้วเปิด stub แบต (Google Maps) + Widevine L3 คืนเอง
+            try { RootFix.boot(app); } catch (Throwable t) { Log.e(TAG, "RootFix", t); }
+            try { MovieMode.boot(app); } catch (Throwable t) { Log.e(TAG, "MovieMode", t); }
+            try { VoiceCmd.keepWarm(app); } catch (Throwable t) { Log.e(TAG, "VoiceWarm", t); }   // แอป Google อุ่นไว้ → กดไมค์แล้วพร้อมฟังเร็ว
+            try { LiveTap.boot(app); } catch (Throwable t) { Log.e(TAG, "LiveTap", t); }   // เฟรมกล้องหน้าให้แอป AI ในเครื่อง (pref live_ai · ค่าเริ่มเปิด)
+            // ล็อกอิน Claude Code ด้วย /login ใน Termux เอง (ไม่ผ่านหน้าเว็บ) → แอปไม่รู้ว่าพร้อม คำสั่งเสียงเลยไม่ส่งให้ Claude
+            // หลังบูต 90 วิ ถ้ายังไม่ได้ตั้งค่า: ลองเรียก Claude สั้น ๆ ครั้งเดียว ผ่าน = เปิดใช้กับไมค์ (ClaudeCode.check ตั้ง cc_token_set ให้)
+            new Handler(Looper.getMainLooper()).postDelayed(() -> new Thread(() -> {
+                try {
+                    if (TermuxRun.installed(app) && !ClaudeCode.ready(app)) Log.i(TAG, "Claude Code auto-check: " + ClaudeCode.check(app));
+                } catch (Throwable t) { Log.w(TAG, "Claude Code auto-check", t); }
+            }, "cc-autocheck").start(), 90000);
             ClimateKeeper.setListener(m -> Notify.send(app, "❄️ " + m));   // เหตุการณ์แอร์/โหมดจอด → มือถือ (send ไม่บล็อก)
             // ฐานข้อมูลที่ชาร์จ (อัปเดตทุก 7 วันเมื่อมีเน็ต)
             new Handler(Looper.getMainLooper()).postDelayed(() -> { try { ChargerDb.refreshIfStale(app); } catch (Throwable ignored) {} }, 120000);

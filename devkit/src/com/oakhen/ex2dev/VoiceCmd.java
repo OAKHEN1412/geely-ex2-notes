@@ -52,6 +52,34 @@ final class VoiceCmd {
         return null;
     }
 
+    // ---- อุ่นแอป Google ไว้: ตอนโปรเซสตัวแปลงเสียงเย็น เปิดไมค์ใช้ 8–12 วิ (อุ่นอยู่ ~0.4 วิ) ----
+    private static android.content.ServiceConnection sWarm;
+    /** ผูก RecognitionService ค้างไว้ (ไม่ฟัง ไม่เปิดไมค์) → ระบบไม่ฆ่าโปรเซส Google ทิ้ง · เรียกตอนบูต (ซ้ำได้) */
+    static void keepWarm(final Context ctx) {
+        final Context app = ctx.getApplicationContext();
+        if (sWarm != null) return;
+        try {
+            ComponentName cn = service(app);
+            if (cn == null) {
+                java.util.List<android.content.pm.ResolveInfo> l = app.getPackageManager().queryIntentServices(new Intent(android.speech.RecognitionService.SERVICE_INTERFACE), 0);
+                if (l == null || l.isEmpty()) return;
+                cn = new ComponentName(l.get(0).serviceInfo.packageName, l.get(0).serviceInfo.name);
+            }
+            sWarm = new android.content.ServiceConnection() {
+                public void onServiceConnected(ComponentName n, android.os.IBinder b) { Log.i(TAG, "อุ่นตัวแปลงเสียงไว้: " + n.flattenToShortString()); }
+                public void onServiceDisconnected(ComponentName n) { Log.w(TAG, "ตัวแปลงเสียงหลุด (ระบบจะผูกใหม่เอง)"); }
+                public void onBindingDied(ComponentName n) {
+                    try { app.unbindService(this); } catch (Throwable ignored) {}
+                    sWarm = null;
+                    MAIN.postDelayed(new Runnable() { public void run() { keepWarm(app); } }, 30000);
+                }
+            };
+            if (!app.bindService(new Intent(android.speech.RecognitionService.SERVICE_INTERFACE).setComponent(cn), sWarm, Context.BIND_AUTO_CREATE)) {
+                sWarm = null; Log.w(TAG, "อุ่นตัวแปลงเสียงไม่ได้ (bind false)");
+            }
+        } catch (Throwable t) { sWarm = null; Log.w(TAG, "keepWarm", t); }
+    }
+
     private static void listen(final Context app) {
         if (!SpeechRecognizer.isRecognitionAvailable(app)) {
             show(app, "⚠️ เครื่องนี้ไม่มีตัวแปลงเสียง (ต้องลงแอป Google)", 5000);
@@ -59,6 +87,7 @@ final class VoiceCmd {
             return;
         }
         final long session = ++sSession;
+        ClaudeCode.warm(app);   // ปลุก Termux ระหว่างผู้ใช้พูด
         ComponentName cn = service(app);
         try {
             sRec = cn != null ? SpeechRecognizer.createSpeechRecognizer(app, cn) : SpeechRecognizer.createSpeechRecognizer(app);
@@ -146,45 +175,90 @@ final class VoiceCmd {
 
     // ---------- ทำคำสั่ง ----------
 
-    /** คำสั้นที่ตัวจับคำสำคัญเข้าใจ = ทำทันที (เร็ว ไม่เสียเงิน) · ที่เหลือส่ง Claude (ถ้าใส่ key ไว้) */
-    static final int FAST_PATH_MAX_CHARS = 16;
-
+    /**
+     * เส้นทางของคำสั่ง (ตัดสินที่ VoiceRoute — ใช้ชุดเดียวกับ VoiceAssistant):
+     *  คำสั้นที่จับคีย์เวิร์ดได้ตรง ๆ → ทำทันที · ที่เหลือ → Claude Code (สมองหลัก) → ล้ม/ช้าเกิน 25 วิ → ClaudeAgent (ถ้ามี key) → ผลจับคีย์เวิร์ด → "ไม่เข้าใจ"
+     * ทุกอย่างรันบนเธรดเบื้องหลัง (ห้ามบล็อก main)
+     */
     private static void handle(final Context app, List<String> heard) {
-        final String said = heard == null || heard.isEmpty() ? "" : heard.get(0);
+        final String said = heard == null || heard.isEmpty() || heard.get(0) == null ? "" : heard.get(0).trim();
+        if (said.isEmpty()) { show(app, "⚠️ ไม่ได้ยินเสียง ลองใหม่", 3000); return; }
         final VoiceParse.Cmd c = VoiceParse.parseAny(heard);
-        if (c != null && isNav(c)) {   // นำทาง/วางแผน: ทำในแอปเองเสมอ (แม่นกว่าให้ AI เดา) · ต่อเน็ต → เธรดแยก
-            show(app, c.kind.equals("charger") ? "🔎 กำลังหาที่ชาร์จใกล้สุด…" : "🗺️ กำลังวางแผนทริปไป " + c.app + "…", 0);
-            new Thread(() -> show(app, exec(app, c), 12000), "ex2-nav").start();
-            return;
-        }
-        boolean fast = c != null && said.replace(" ", "").length() <= FAST_PATH_MAX_CHARS;
-        if (!fast && ClaudeCode.ready(app)) {
-            show(app, "🤖 “" + said + "” Claude Code กำลังทำ…", 0);
-            ClaudeCode.ask(app, said);
-            return;
-        }
-        if (!fast && ClaudeAgent.enabled(app)) {
-            show(app, "🤖 “" + said + "” กำลังคิด…", 0);
-            ClaudeAgent.ask(app, said);
-            return;
-        }
-        if (c == null) { show(app, "🤷 “" + said + "” — ยังไม่รู้จักคำสั่งนี้", 4500); return; }
+        final boolean claudeReady = ClaudeCode.ready(app), agent = ClaudeAgent.enabled(app);
+        final List<VoiceRoute.Route> plan = VoiceRoute.plan(said, c != null, c == null ? null : c.kind, claudeReady, agent, false);
+        Log.i(TAG, "route " + plan + " ← “" + said + "”");
+        if (plan.get(0) == VoiceRoute.Route.CLAUDE) show(app, "🤖 “" + said + "” Claude Code กำลังทำ…", 0);
+        else if (plan.get(0) == VoiceRoute.Route.AGENT) show(app, "🤖 “" + said + "” กำลังคิด…", 0);
+        else if (c != null && isNav(c)) show(app, c.kind.equals("charger") ? "🔎 กำลังหาที่ชาร์จใกล้สุด…" : c.kind.equals("nav") ? "🗺️ กำลังนำทาง…" : "🗺️ กำลังวางแผนทริปไป " + c.app + "…", 0);
+        new Thread(new Runnable() {
+            public void run() {
+                long t0 = android.os.SystemClock.elapsedRealtime();
+                VoiceRoute.Result res = route(app, said, c, plan);
+                String m = res.out.text == null ? "✓" : res.out.text;
+                Log.i(TAG, "ตอบ via " + res.route + " tried=" + res.tried + " " + (android.os.SystemClock.elapsedRealtime() - t0) + "ms → " + m);
+                Log.i(ClaudeCode.TAG, "voice total " + (android.os.SystemClock.elapsedRealtime() - t0) + "ms route=" + res.route + " tried=" + res.tried);
+                show(app, m, res.route == VoiceRoute.Route.LOCAL || res.route == VoiceRoute.Route.KEYWORD ? 4000 : Math.max(4000, Math.min(12000, m.length() * 120L)));
+            }
+        }, "ex2-voice-route").start();
+    }
+
+    /** รันแผน (เธรดเบื้องหลัง) · เรียกจาก handle และจาก debug broadcast */
+    static VoiceRoute.Result route(final Context app, final String said, final VoiceParse.Cmd c, List<VoiceRoute.Route> plan) {
+        return VoiceRoute.run(plan, new VoiceRoute.Handler() {
+            public VoiceRoute.Out run(VoiceRoute.Route r) {
+                switch (r) {
+                    case LOCAL: case KEYWORD: {
+                        if (c == null) return null;
+                        String m = execSync(app, c);
+                        Log.i(TAG, "คำสั่ง " + c + " → " + m);
+                        if (r == VoiceRoute.Route.LOCAL && c.kind.equals("app") && m.startsWith("⚠️ ไม่เจอแอป")) return null;   // ชื่อแอปไม่ตรง → ให้สมองคิดต่อ
+                        return new VoiceRoute.Out(!m.startsWith("⚠️"), m);
+                    }
+                    case CLAUDE: {
+                        ClaudeCode.Res cc = ClaudeCode.askSync(app, said, VoiceRoute.CLAUDE_TIMEOUT_MS + 3000);
+                        if (cc.error != null) { Log.w(TAG, "Claude Code ล้ม → สำรอง: " + cc.error); return null; }
+                        return new VoiceRoute.Out(true, cc.text.isEmpty() ? "✓" : cc.text);
+                    }
+                    case AGENT: {
+                        String a = ClaudeAgent.askSync(app, said);
+                        if (a == null || a.startsWith("⚠️")) { Log.w(TAG, "ClaudeAgent ล้ม: " + a); return null; }
+                        return new VoiceRoute.Out(true, a);
+                    }
+                    case NONE: return new VoiceRoute.Out(false, "🤷 “" + said + "” — ยังไม่รู้จักคำสั่งนี้");
+                    default: return null;
+                }
+            }
+        }, VoiceRoute.CLAUDE_TIMEOUT_MS);
+    }
+
+    /** debug: ป้อนข้อความแทนเสียง (VhalProbe --es said "...") · ใช้ทดสอบ pipeline บนเครื่องจำลอง */
+    static void said(final Context ctx, final String text) {
+        final Context app = ctx.getApplicationContext();
+        MAIN.post(new Runnable() { public void run() { handle(app, java.util.Collections.singletonList(text)); } });
+    }
+
+    /** ทำคำสั่งบนเธรด VHAL (ยกเว้นงานต่อเน็ต) แล้วรอผล · เรียกจากเธรดเบื้องหลัง */
+    private static String execSync(final Context app, final VoiceParse.Cmd c) {
+        if (isNav(c)) return exec(app, c);
+        final String[] res = new String[1];
+        final java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1);
         Vhal.thread().post(new Runnable() {
             public void run() {
-                final String m = exec(app, c);
-                Log.i(TAG, "คำสั่ง " + c + " → " + m);
-                show(app, m, 3000);
+                try { res[0] = exec(app, c); } catch (Throwable t) { Log.w(TAG, "exec", t); } finally { l.countDown(); }
             }
         });
+        try { l.await(8, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
+        return res[0] == null ? "⚠️ รถไม่ตอบ" : res[0];
     }
 
     /** ทำคำสั่งหนึ่งข้อ คืนข้อความผล (✓/⚠️) · เรียกบนเธรด Vhal.thread() — ใช้ร่วมกับ ClaudeAgent */
-    static boolean isNav(VoiceParse.Cmd c) { return c.kind.equals("charger") || c.kind.equals("plan"); }
+    static boolean isNav(VoiceParse.Cmd c) { return c.kind.equals("charger") || c.kind.equals("plan") || c.kind.equals("nav"); }
 
     /** ⚠️ kind charger/plan ต่อเน็ต — ห้ามเรียกบนเธรด VHAL/main (ใช้ isNav แยกก่อน) */
     static String exec(Context app, VoiceParse.Cmd c) {
         if (c.kind.equals("charger")) return NavHelper.toNearestCharger(app);
         if (c.kind.equals("plan")) return TripPlanner.planAndGo(app, c.app);
+        if (c.kind.equals("nav")) return navTo(app, c.app);
         if (c.kind.equals("app")) return openApp(app, c.app);
         if (c.kind.equals("media")) {
             int code = c.value == VoiceParse.MEDIA_NEXT ? KeyEvent.KEYCODE_MEDIA_NEXT : c.value == VoiceParse.MEDIA_PREV ? KeyEvent.KEYCODE_MEDIA_PREVIOUS
@@ -232,9 +306,23 @@ final class VoiceCmd {
         else if (kind.equals("media")) { c.kind = "media"; c.value = new int[]{VoiceParse.MEDIA_NEXT, VoiceParse.MEDIA_PREV, VoiceParse.MEDIA_PLAY, VoiceParse.MEDIA_PAUSE}[pick(v, "next", "previous", "play", "pause")]; }
         else if (kind.equals("charger")) { c.kind = "charger"; }
         else if (kind.equals("plan")) { c.kind = "plan"; c.app = value == null ? "" : value.trim(); if (c.app.length() < 2 || c.app.length() > 120) throw new IllegalArgumentException("plan <ปลายทาง>"); }
+        else if (kind.equals("nav")) { c.kind = "nav"; c.app = value == null ? "" : value.trim(); if (c.app.length() < 2 || c.app.length() > 160) throw new IllegalArgumentException("nav <สถานที่|lat,lng>"); }
         else if (kind.equals("open")) { c.kind = "app"; c.app = value == null ? "" : value.trim(); if (c.app.isEmpty() || c.app.length() > 80) throw new IllegalArgumentException("open <ชื่อแอป>"); }
         else throw new IllegalArgumentException("ไม่รู้จัก " + kind);
         return c;
+    }
+
+    private static final java.util.regex.Pattern LATLNG = java.util.regex.Pattern.compile("^\\s*(-?\\d{1,3}(?:\\.\\d+)?)\\s*,\\s*(-?\\d{1,3}(?:\\.\\d+)?)\\s*$");
+
+    /** `ex2 nav` · "lat,lng" = พิกัด · อย่างอื่น = ชื่อสถานที่/ที่อยู่ ให้ Google Maps ค้นเอง (ใกล้ตำแหน่งปัจจุบัน) */
+    static String navTo(Context app, String where) {
+        java.util.regex.Matcher m = LATLNG.matcher(where);
+        if (m.matches()) {
+            double lat = Double.parseDouble(m.group(1)), lng = Double.parseDouble(m.group(2));
+            if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return "⚠️ พิกัดไม่ถูกต้อง";
+            return NavHelper.navigate(app, new NavHelper.Place(lat, lng, where)) ? "✓ นำทางไป " + where : "⚠️ เปิด Google Maps ไม่ได้";
+        }
+        return NavHelper.navigateQuery(app, where) ? "✓ นำทางไป " + where : "⚠️ เปิด Google Maps ไม่ได้";
     }
 
     private static int pick(String v, String... opts) {
@@ -315,8 +403,10 @@ final class VoiceCmd {
             WindowManager.LayoutParams lp = new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
                     WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
-            lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-            lp.y = (int) (90 * app.getResources().getDisplayMetrics().density);
+            // มุมขวาล่าง เหนือแถบเมนูรถ (ผู้ใช้ขอ 8 ธ.ค. — เดิมกลางบนจอ บังแผนที่/ทางเลี้ยว)
+            lp.gravity = Gravity.BOTTOM | Gravity.END;
+            lp.x = (int) (24 * app.getResources().getDisplayMetrics().density);
+            lp.y = (int) (24 * app.getResources().getDisplayMetrics().density);
             try {
                 ((WindowManager) app.getSystemService(Context.WINDOW_SERVICE)).addView(t, lp);
                 sBubble = t; sBubbleCtx = app;

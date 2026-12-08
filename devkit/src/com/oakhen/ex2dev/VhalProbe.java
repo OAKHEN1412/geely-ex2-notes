@@ -37,6 +37,14 @@ public class VhalProbe extends BroadcastReceiver {
             Log.i(TAG, "ccsetup → " + ClaudeCode.setup(app, WebDash.localToken(app)));
             return;
         }
+        if (in.hasExtra("said")) {      // ป้อนข้อความแทนเสียงเข้า pipeline ของปุ่มบนจอ (VoiceCmd): am broadcast -n ... --es said "ร้อนจัง"  → log EX2Voice/EX2CC
+            VoiceCmd.said(app, in.getStringExtra("said"));
+            return;
+        }
+        if (in.hasExtra("saidva")) {    // เหมือนกัน แต่เข้า pipeline ของผู้ช่วยพวงมาลัย (VoiceAssistant: การ์ตูน + TTS)
+            VoiceAssistant.debugSay(app, in.getStringExtra("saidva"));
+            return;
+        }
         if (in.hasExtra("ts")) {        // Tailscale ใน Termux: install | on | start | login | status | off (รันนอกเธรด VHAL — รอ Termux ได้นาน)
             final String a = in.getStringExtra("ts");
             new Thread(() -> {

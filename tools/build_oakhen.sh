@@ -91,9 +91,20 @@ if [ -f "$AWDEX" ]; then
 else
   echo "    !!! classes9-autowindow.dex หาย — poll คงเดิม 2000ms (รัน devkit/patch_autowindow.sh ก่อนถ้าต้องการ)"
 fi
+# swap classes14.dex = หน้าแรกเปิดที่ "Pin" แทนจอขวาว่าง (devkit/patch_homestart.sh)
+HSDEX="$REPO/devkit/prebuilt/classes14-home.dex"
+if [ -f "$HSDEX" ]; then
+  cp "$HSDEX" "$WORK/classes14.dex"; echo "    home start: classes14 swapped (route battery)"
+else
+  echo "    !!! classes14-home.dex หาย — หน้าแรกยังว่าง (รัน devkit/patch_homestart.sh)"
+fi
 py -X utf8 - "$WORK" <<'PY'
 import sys,io
 w=sys.argv[1]; mp=w+"/AndroidManifest.xml"; s=io.open(mp,encoding='utf-8').read()
+# ไอคอน "EX2 BY OAKHEN" = หน้า OAKHEN (SettingsActivity) · หน้าจอเดิมของ Car.apk = ไอคอน "ตั้งค่ารถ EX2"
+_m='<activity android:exported="true" android:name="com.geely.ex2.tools.MainActivity"'
+assert _m in s, "MainActivity tag changed"
+s=s.replace(_m, _m+' android:label="ตั้งค่ารถ EX2"',1)
 inj='''        <service android:name="com.oakhen.ex2dev.DevService" android:exported="false" android:directBootAware="true" android:foregroundServiceType="dataSync"/>
         <receiver android:name="com.oakhen.ex2dev.DevStartReceiver" android:exported="true" android:directBootAware="true">
             <intent-filter>
@@ -102,7 +113,7 @@ inj='''        <service android:name="com.oakhen.ex2dev.DevService" android:expo
             </intent-filter>
         </receiver>
         <receiver android:name="com.oakhen.ex2dev.VhalProbe" android:exported="false"/>
-        <activity android:name="com.oakhen.ex2dev.SettingsActivity" android:exported="true" android:label="EX2 ตั้งค่า" android:theme="@android:style/Theme.Material">
+        <activity android:name="com.oakhen.ex2dev.SettingsActivity" android:exported="true" android:label="EX2 BY OAKHEN" android:theme="@android:style/Theme.Material">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>

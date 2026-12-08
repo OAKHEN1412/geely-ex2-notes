@@ -40,3 +40,7 @@ devkit/stub/ex2stub.dex
 # แอป iPhone: dash.html ถูกคัดลอกตอน build บน CI
 ios/build/
 ios/*.xcodeproj/
+
+# model weights / third-party repacked dex (never publish)
+*.pt
+devkit/prebuilt/classes*-*.dex

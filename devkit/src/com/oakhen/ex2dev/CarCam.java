@@ -66,6 +66,7 @@ final class CarCam {
     private static volatile String sErr;
     private static volatile long sFrames, sLastFrameAt, sStartAt, sLastUse;
     private static volatile boolean sPausedR;
+    private static long sLastKnownGearAt;   // เวลาที่เห็นเกียร์ non-R ล่าสุด (เธรด loop เท่านั้น)
     private static final Object LOCK = new Object();
     private static byte[] sLatest = new byte[0];   // เฟรมดิบล่าสุดที่สมบูรณ์ (สลับบัฟเฟอร์กับตัวที่กำลังอ่าน)
     private static long sLatestAt;
@@ -136,6 +137,8 @@ final class CarCam {
     }
 
     static boolean running() { return sRun; }
+    static boolean recording() { return sRec; }
+    static int fps() { return sFps; }
 
     /** ผู้ใช้ดูสด/ขอภาพ → ต่ออายุ (โหมดไม่อัด ปิดเองเมื่อไม่มีคนใช้ 20 วิ) */
     static void touch() { sLastUse = System.currentTimeMillis(); }
@@ -173,6 +176,7 @@ final class CarCam {
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
         byte[] buf = new byte[FRAME];
         long lastGear = 0, nextAt = 0;
+        sLastKnownGearAt = 0;
         InputStream in = null;
         try {
             java.net.Socket c = ss.accept();   // รอสคริปต์ root ต่อเข้ามา (≤ 20 วิ)
@@ -188,7 +192,12 @@ final class CarCam {
                 if (now - lastGear > 1000) {
                     lastGear = now;
                     JSONObject lv = live();
-                    sPausedR = lv != null && lv.optInt("gear", -1) == 2;
+                    // fail-closed แต่ไม่หยุดอัดตลอดไป: R = หยุดทันที · เกียร์ไม่รู้ (live()==null/ไม่มี gear/-1) = ถือว่าอาจถอยอยู่ หยุดเมื่อไม่รู้เกินไป 3 วิ
+                    // (ช่วงสั้นๆ ที่ car service ไม่ตอบยังอัดต่อได้ · ถ้าไม่รู้นานกว่านั้นหยุดอ่านเพื่อไม่ให้รบกวนภาพถอย · กลับมารู้เกียร์ non-R เมื่อไหร่ก็เดินต่อ)
+                    int g = lv == null ? -1 : lv.optInt("gear", -1);
+                    if (g >= 0 && g != 2) sLastKnownGearAt = now;
+                    else if (sLastKnownGearAt == 0) sLastKnownGearAt = now;   // เริ่มรอบนี้ ให้เวลา 3 วิก่อนตัดสิน
+                    sPausedR = g == 2 || (g < 0 && now - sLastKnownGearAt > 3000);
                     if (sRec && lv != null && !lv.isNull("speed")) brakeCheck(lv.optDouble("speed", 0), now);
                     if (!sRec && now - sLastUse > 20000) { Log.i(TAG, "ไม่มีคนใช้ → ปิด"); break; }
                 }
@@ -333,6 +342,20 @@ final class CarCam {
         yi.compressToJpeg(new Rect(0, 0, cols * cw, (lay.length / cols) * ch), Math.max(30, Math.min(95, q)), bo);
         return bo.toByteArray();
     }
+
+    /** LiveTap: สำเนาภาพกล้อง cam (SEG×RH YUYV) จากเฟรมดิบล่าสุดลง out (SEG*RH*2 ไบต์) · คืนเวลาเฟรม หรือ 0 = ไม่มี/เก่ากว่า 3 วิ */
+    static long copyCam(int cam, byte[] out) {
+        synchronized (LOCK) {
+            if (sLatest.length != FRAME || System.currentTimeMillis() - sLatestAt > 3000) return 0;
+            int row = SEG * 2, off = cam * row;
+            for (int y = 0; y < RH; y++) System.arraycopy(sLatest, y * RW * 2 + off, out, y * row, row);
+            return sLatestAt;
+        }
+    }
+
+    static long latestAt() { synchronized (LOCK) { return sLatest.length == FRAME ? sLatestAt : 0; } }
+    static long frameCount() { return sFrames; }
+    static boolean pausedR() { return sPausedR; }
 
     /** รอเฟรมแรก (หลัง start) สูงสุด ms */
     /** ภาพสดหนึ่งภาพ (เปิดตัวรับเฟรมให้ถ้ายังไม่เปิด — ปิดเองเมื่อไม่มีคนใช้ 20 วิ) · null = กล้องปิด/ยังไม่มีเฟรม */
@@ -524,7 +547,7 @@ final class CarCam {
 
     // ---------------- สถานะ/คลิป ----------------
 
-    private static String sysprop(String k) {
+    static String sysprop(String k) {
         try {
             return (String) Class.forName("android.os.SystemProperties").getMethod("get", String.class).invoke(null, k);
         } catch (Throwable t) { return ""; }

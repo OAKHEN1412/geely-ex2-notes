@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>PEA VOLTA STATIONS</name>
+    <Folder>
+      <name>50 kW (1)</name>
+      <Placemark>
+        <name>PEA VOLTA นครราชสีมา</name>
+        <description><![CDATA[จังหวัด: นครราชสีมา<br>ละติจูด: 14.97424412<br>ลองติจูด: 102.0835495]]></description>
+        <Point>
+          <coordinates>
+            102.0835495,14.97424412,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>PEA VOLTA R&amp;D Hub</name>
+        <Point>
+          <coordinates>
+            100.5231,13.7563,0
+          </coordinates>
+        </Point>
+      </Placemark>
+    </Folder>
+    <Folder>
+      <name>DC VOLTA 25 KW</name>
+      <Placemark>
+        <name>PEA VOLTA ไม่มีพิกัด</name>
+        <description>no point here</description>
+      </Placemark>
+      <Placemark>
+        <name>PEA VOLTA เชียงใหม่</name>
+        <Point><coordinates>98.9853,18.7883,0</coordinates></Point>
+      </Placemark>
+    </Folder>
+    <Folder>
+      <name>VOLTA HUB</name>
+      <Placemark>
+        <name>PEA VOLTA HUB ลำพูน</name>
+        <Point><coordinates>99.0,18.58,0</coordinates></Point>
+      </Placemark>
+    </Folder>
+  </Document>
+</kml>

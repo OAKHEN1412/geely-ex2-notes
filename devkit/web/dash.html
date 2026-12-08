@@ -167,6 +167,153 @@ form input{min-width:0}
 .tabs .i{width:56px;height:30px;padding:3px 16px;border-radius:999px;transition:background-color var(--ease)}
 .tabs button[aria-selected=true]{color:var(--clay)}
 .tabs button[aria-selected=true] .i{background:var(--tint)}
+/* แผนที่ตู้ชาร์จ — ออกแบบสำหรับจอรถ 1920x1080 (WebView 66: ไม่ใช้ flex-gap/min()/max()/clamp()/inset; ใช้ margin + grid) และ iPhone แนวตั้ง
+   สถานะใช้ "สี + รูปทรง + คำ" เสมอ: ว่าง=วงกลม✓ · ไม่ว่าง=สี่เหลี่ยมมน⚡ · ปิด/ขัดข้อง=ข้าวหลามตัด✕ · ไม่ทราบ=วงแหวน? */
+:root{--st-av:#15803d;--st-use:#b45309;--st-off:#6b7280;--st-unk:#111827;--st-av-bg:#dcfce7;--st-use-bg:#fef3c7;--st-off-bg:#ece9e3;--st-unk-bg:#f1ede6}
+@media (prefers-color-scheme:dark){:root{--st-av:#4ade80;--st-use:#fbbf24;--st-off:#a1a1aa;--st-unk:#e4e4e7;--st-av-bg:#123320;--st-use-bg:#3b2a0a;--st-off-bg:#2e2b27;--st-unk-bg:#2e2b27}}
+body.ev-on h1{display:none}
+body.ev-on main{max-width:none;padding-top:8px;padding-left:10px;padding-right:10px;padding-bottom:0}
+@supports (padding:max(1px,2px)){body.ev-on main{padding-top:max(8px,env(safe-area-inset-top));padding-left:max(10px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right))}}
+#evmap{height:calc(100vh - 84px);min-height:420px}
+@supports (height:100dvh){#evmap{height:calc(100dvh - 84px)}}
+@supports (padding:env(safe-area-inset-top)){#evmap{height:calc(100vh - var(--nav) - 12px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}}
+@supports (height:100dvh) and (padding:env(safe-area-inset-top)){#evmap{height:calc(100dvh - var(--nav) - 12px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}}
+#evmap.sec{display:flex;flex-direction:column}
+#evmap.sec.hide{display:none!important}
+#evmap .c-av{color:var(--st-av)}#evmap .c-use{color:var(--st-use)}#evmap .c-off{color:var(--st-off)}#evmap .c-unk{color:var(--st-unk)}
+.ev-shp{display:block;flex:none}
+/* แถวตัวกรอง/ทางลัด */
+.ev-top{flex:none;display:flex;flex-wrap:nowrap;align-items:center;overflow-x:auto;-webkit-overflow-scrolling:touch;padding:2px 0 8px;margin:0}
+.ev-chip{flex:none;min-height:52px;padding:0 16px;font-size:17px;font-weight:700;border-radius:999px;margin:0 8px 0 0;white-space:nowrap}
+.ev-chip .i,.ev-chip .ev-shp{margin-right:8px}
+.ev-chip b{margin-left:8px;font-variant-numeric:tabular-nums;font-size:18px}
+.ev-chip[aria-pressed=true]{background:var(--tint);border-color:var(--clay);box-shadow:inset 0 0 0 2px var(--clay)}
+.ev-chip[aria-pressed=true]::before{content:"\2713";margin-right:8px;font-weight:800;color:var(--clay)}
+.ev-chip.ev-near{font-size:18px;padding:0 22px}
+.ev-chip.ev-near b{display:none}
+.ev-age{flex:none;margin-left:auto;padding-left:8px;font-size:14px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.ev-age.stale{color:var(--warn);font-weight:700}
+/* พื้นที่หลัก: แนวตั้ง = แผนที่บน + แผงล่าง · แนวนอน = แผนที่ซ้าย + แผงขวา */
+.ev-main{flex:1;min-height:0;display:flex;flex-direction:column}
+.ev-mapbox{position:relative;flex:1;min-height:0;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:var(--sunk)}
+#evMapEl{position:absolute;top:0;left:0;right:0;bottom:0;z-index:0;background:var(--sunk)}
+#evCv{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:1}
+@media (prefers-color-scheme:dark){#evMapEl .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.92) contrast(.88)}}
+.leaflet-container .leaflet-control-attribution{font-size:11px;background:rgba(255,255,255,.8);color:#333}
+.ev-ctl{position:absolute;right:10px;bottom:34px;z-index:5;display:flex;flex-direction:column}
+.ev-ctl button{width:56px;height:56px;min-height:56px;padding:0;border-radius:14px;background:var(--card);margin-top:8px;box-shadow:0 2px 6px rgba(0,0,0,.25)}
+.ev-ctl .i{width:26px;height:26px}
+.ev-ovt{position:absolute;left:10px;top:10px;right:10px;z-index:5;display:flex;flex-direction:column;align-items:flex-start;pointer-events:none}
+.ev-ovt>*{pointer-events:auto}
+.ev-search{min-height:52px;padding:0 20px;font-size:17px;border-radius:999px;background:var(--card);box-shadow:0 2px 6px rgba(0,0,0,.25)}
+.ev-search .i{margin-right:8px}
+.ev-note{display:flex;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-left:5px solid var(--clay);border-radius:12px;padding:10px 14px;margin-top:8px;font-size:15px;line-height:1.4;box-shadow:0 2px 6px rgba(0,0,0,.2);max-width:560px}
+.ev-note.warn{border-left-color:var(--warn)}
+.ev-note .i{margin:2px 10px 0 0}
+.ev-note.warn .i{color:var(--warn)}
+.ev-note:empty{display:none}
+#evBanner{display:block}
+#evBanner:empty{display:none}
+#evBanner .ev-note{margin-top:8px}
+.ev-toast{position:absolute;left:50%;bottom:20px;transform:translateX(-50%);z-index:6;background:#111827;color:#fff;border-radius:999px;padding:14px 24px;font-size:17px;font-weight:700;box-shadow:0 4px 12px rgba(0,0,0,.35);max-width:90%;text-align:center}
+/* แผงข้าง/ชีต */
+.ev-side{flex:none;height:46%;margin-top:8px;background:var(--card);border:1px solid var(--line);border-radius:14px;display:flex;flex-direction:column;overflow:hidden}
+.ev-side.small{height:68px}
+.ev-side.big{height:62%}
+.ev-grab{flex:none;width:100%;min-height:52px;border:0;border-radius:0;background:var(--sunk);flex-direction:column;padding:6px 14px 4px;font-size:16px}
+.ev-grab::before{content:"";display:block;width:44px;height:5px;border-radius:3px;background:var(--muted);opacity:.6;margin-bottom:6px}
+.ev-pane{flex:1;min-height:0;display:flex;flex-direction:column}
+.ev-ph{flex:none;display:flex;align-items:baseline;justify-content:space-between;padding:12px 14px 4px}
+.ev-ph b{font-size:17px}
+.ev-ph span{font-size:13px;color:var(--muted)}
+.ev-leg{flex:none;display:flex;flex-wrap:wrap;padding:2px 14px 6px;font-size:14px;color:var(--ink)}
+.ev-leg>span{display:inline-flex;align-items:center;margin:2px 14px 2px 0}
+.ev-leg .ev-shp{margin-right:5px}
+.ev-src{flex:none;display:flex;flex-wrap:wrap;padding:0 14px 6px}
+.ev-sp{display:inline-flex;align-items:center;font-size:13px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:3px 10px;margin:0 6px 6px 0}
+.ev-sp.bad{color:var(--warn);border-color:var(--warn);font-weight:700}
+.ev-sp .i{width:14px;height:14px;margin-right:4px}
+.ev-list{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;position:relative;border-top:1px solid var(--line)}
+.ev-row{display:flex;align-items:center;width:100%;min-height:72px;padding:8px 14px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:var(--card);text-align:left;font-weight:400;justify-content:flex-start}
+.ev-row.sel{background:var(--tint);box-shadow:inset 5px 0 0 var(--clay)}
+.ev-row .ev-ic{margin-right:12px}
+.ev-tx{flex:1;min-width:0;display:block}
+.ev-tx .nm{display:block;font-size:18px;font-weight:700;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ev-tx .ln{display:block;font-size:14px;color:var(--muted);line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ev-tx .ln .stt{font-weight:800}
+.ev-dist{flex:none;margin-left:10px;text-align:right;font-size:21px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ev-dist small{font-size:13px;font-weight:600;color:var(--muted);margin-left:2px}
+.ev-empty{padding:28px 20px;text-align:center;color:var(--muted);font-size:16px;display:flex;flex-direction:column;align-items:center}
+.ev-empty .i{width:34px;height:34px;margin-bottom:10px}
+.ev-empty button{margin-top:14px;min-height:52px;padding:0 22px;font-size:16px}
+.ev-spin{width:26px;height:26px;border:4px solid var(--line);border-top-color:var(--clay);border-radius:50%;animation:evsp .9s linear infinite;margin-bottom:12px}
+@keyframes evsp{to{transform:rotate(360deg)}}
+/* รายละเอียดสถานี */
+.ev-dh{flex:none;display:flex;align-items:center;padding:8px 10px 8px 6px;border-bottom:1px solid var(--line)}
+.ev-back{flex:none;width:52px;height:52px;padding:0;border:0;background:var(--sunk);border-radius:14px;margin-right:8px}
+.ev-back .i{transform:rotate(90deg);width:26px;height:26px}
+.ev-dh h3{margin:0;flex:1;min-width:0;font-size:20px;line-height:1.3;font-weight:800;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.ev-db{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 14px}
+.ev-stb{display:flex;align-items:center;border-radius:14px;padding:12px 14px;font-size:22px;font-weight:800;line-height:1.25}
+.ev-stb .ev-shp{margin-right:12px}
+.ev-stb small{display:block;font-size:14px;font-weight:600;color:var(--ink);opacity:.8}
+.ev-stb.av{background:var(--st-av-bg);color:var(--st-av)}.ev-stb.use{background:var(--st-use-bg);color:var(--st-use)}.ev-stb.off{background:var(--st-off-bg);color:var(--st-off)}.ev-stb.unk{background:var(--st-unk-bg);color:var(--st-unk)}
+.ev-meta{margin:12px 0 4px}
+.ev-meta div{display:flex;align-items:flex-start;font-size:16px;line-height:1.4;padding:5px 0}
+.ev-meta .i{margin:2px 12px 0 0;color:var(--muted)}
+.ev-meta b{font-weight:700}
+.ev-h4{font-size:14px;font-weight:700;color:var(--muted);margin:14px 0 6px}
+.ev-cn{display:flex;align-items:center;min-height:64px;padding:8px 12px;margin-bottom:8px;background:var(--sunk);border-radius:14px}
+.ev-cn>.i{margin-right:12px;color:var(--muted);width:26px;height:26px}
+.ev-cn .ty{flex:1;min-width:0;font-size:17px;font-weight:800;line-height:1.3}
+.ev-cn .ty span{display:inline-block;font-size:12px;font-weight:800;border-radius:6px;padding:1px 8px;margin-left:8px;vertical-align:2px}
+.ev-cn .ty .dc{background:var(--clay);color:var(--on-clay)}
+.ev-cn .ty .ac{border:2px solid var(--muted);color:var(--muted);padding:0 6px}
+.ev-cn .kw{flex:none;font-size:24px;font-weight:800;margin:0 14px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ev-cn .kw small{font-size:13px;font-weight:600;color:var(--muted);margin-left:2px}
+.ev-cn .av{flex:none;display:flex;align-items:center;font-size:16px;font-weight:800;white-space:nowrap}
+.ev-cn .av .ev-shp{margin-right:6px}
+.ev-df{flex:none;padding:10px 14px 12px;border-top:1px solid var(--line)}
+.ev-go{width:100%;min-height:60px;font-size:20px;font-weight:800;border-radius:16px}
+.ev-go .i{width:26px;height:26px;margin-right:10px}
+.ev-go small{display:none}
+.ev-fine{font-size:12px;color:var(--muted);padding:6px 14px 10px;line-height:1.4}
+/* แนวนอน (จอรถ / iPad): แผงอยู่ด้านขวา */
+@media (orientation:landscape) and (min-width:700px){
+  .ev-main{flex-direction:row}
+  .ev-side,.ev-side.small,.ev-side.big{height:auto;width:36%;min-width:380px;max-width:540px;margin:0 0 0 10px}
+  .ev-grab{display:none}
+}
+/* ไม่มีแผนที่ (CDN โหลดไม่ได้): โชว์เป็นรายการเต็มจอ */
+/* มือถือแนวตั้ง (แคบ): ย่อส่วนเสริมเพื่อให้แผนที่+รายการมีที่ — ซูมใช้สองนิ้ว, ซ่อนหมายเหตุ/แหล่งข้อมูลที่ปกติดี */
+@media (max-width:700px){
+  .ev-chip{min-height:48px;font-size:16px;padding:0 14px}
+  .ev-chip.ev-near{font-size:17px;padding:0 18px}
+  .ev-age{display:none}
+  .ev-ctl{bottom:26px}
+  .ev-ctl button{width:48px;height:48px;min-height:48px}
+  #evZin,#evZout{display:none}
+  .ev-side{height:50%}
+  .ev-ph{display:none}
+  .ev-leg{flex-wrap:nowrap;overflow:hidden;padding-top:8px}
+  .ev-leg>span{margin-right:10px;white-space:nowrap;flex:none}
+  .ev-leg>span:last-child{display:none}
+  .ev-src.allok{display:none}
+  .ev-src{flex-wrap:nowrap;overflow-x:auto}
+  .ev-sp{flex:none;white-space:nowrap}
+  .ev-note{font-size:14px;padding:8px 12px}
+  .ev-side.big{height:74%}
+  .ev-side.big .ev-grab{display:none}
+  .ev-stb{font-size:19px;padding:10px 12px}
+  .ev-dh h3{font-size:18px}
+  .ev-go{min-height:56px;font-size:19px}
+}
+#evmap.ev-nomap .ev-mapbox{display:none}
+#evmap.ev-nomap .ev-side,#evmap.ev-nomap .ev-side.small,#evmap.ev-nomap .ev-side.big{height:auto;flex:1;width:auto;min-width:0;max-width:none;margin:0}
+#evmap.ev-nomap .ev-grab{display:none}
+#evMsg{flex:none;padding:0 14px}
+#evMsg:empty{display:none}
+.ev-side.small .ev-pane{display:none}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -198,6 +345,7 @@ form input{min-width:0}
   <symbol id="i-dl" viewBox="0 0 24 24"><path d="M12 15V3M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></symbol>
   <symbol id="i-out" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
   <symbol id="i-term" viewBox="0 0 24 24"><path d="m4 17 6-6-6-6M12 19h8"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></symbol>
   <symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3"/></symbol>
 </svg>
 <main>
@@ -300,6 +448,15 @@ form input{min-width:0}
         <div class="err" id="dcErr" role="status" aria-live="polite"></div>
         <div id="dcClips"></div>
         <p class="muted">ใช้ได้ทั้งตอนขับ — ไม่แตะหน้าจอรถเลย · ไฟล์ละ 1 นาที (4 มุมในภาพเดียว) เก็บในรถ ลบเก่าอัตโนมัติเมื่อเกิน 8 GB (ยกเว้นคลิปที่ล็อก 🔒 · เบรกแรงล็อกให้เอง) · ถอยเกียร์ R จะหยุดชั่วคราว (ไม่รบกวนกล้องถอย) · รถดับ/หลับ = กล้องปิด ไม่มีภาพ</p>
+      </div>
+
+      <div class="card">
+        <div class="ch"><span class="ic"><svg class="i"><use href="#i-cam"/></svg></span><h2>ภาพ AI สด<small>กล้องหน้า · ตรวจจับรถ/คน + ระยะ</small></h2></div>
+        <div class="row"><span>สถานะ</span><b id="aivState">–</b></div>
+        <div class="avm-btns"><button id="aivLive">ดูสด</button></div>
+        <div class="avm-view hide" id="aivView"><img id="aivImg" alt="ภาพ AI สดจากกล้องหน้า"></div>
+        <div class="err" id="aivErr" role="status" aria-live="polite"></div>
+        <p class="muted">แอป AI บนจอรถ (com.oakhen.perception) วิเคราะห์ภาพกล้องหน้า ~3-4 ภาพ/วิ · กรอบ = สิ่งที่เจอ ตัวเลข = ระยะโดยประมาณ (เมตร) · ถอยเกียร์ R / จอดับ = หยุดชั่วคราว</p>
       </div>
 
       <div class="card">
@@ -434,6 +591,43 @@ form input{min-width:0}
       <div class="card"><div id="aiUsage" class="muted">–</div></div>
     </section>
 
+    <section id="evmap" class="sec hide" aria-label="แผนที่ตู้ชาร์จ">
+      <div class="ev-top" role="toolbar" aria-label="ตัวกรองตู้ชาร์จ">
+        <button id="evNear" class="primary ev-chip ev-near"><svg class="i"><use href="#i-pin"/></svg>ใกล้สุดที่ว่าง</button>
+        <button id="evFree" class="ev-chip" aria-pressed="false"><span id="evFreeSh"></span>ว่าง<b id="evNFree">–</b></button>
+        <button id="evDC" class="ev-chip" aria-pressed="false"><svg class="i"><use href="#i-plug"/></svg>DC เท่านั้น<b id="evNDC">–</b></button>
+        <button id="evFast" class="ev-chip" aria-pressed="false"><svg class="i"><use href="#i-zap"/></svg>ชาร์จเร็ว ≥ 50 kW<b id="evNFast">–</b></button>
+        <span class="ev-age" id="evAge"></span>
+      </div>
+      <div class="ev-main">
+        <div class="ev-mapbox" id="evMapBox">
+          <div id="evMapEl" role="application" aria-label="แผนที่ตู้ชาร์จ — ใช้รายการด้านข้างแทนได้"></div>
+          <canvas id="evCv" aria-hidden="true"></canvas>
+          <div class="ev-ovt">
+            <button id="evSearch" class="ev-search"><svg class="i"><use href="#i-pin"/></svg>ค้นแถวนี้</button>
+            <div id="evBanner" role="status"></div>
+          </div>
+          <div class="ev-ctl">
+            <button id="evZin" aria-label="ซูมเข้า"><svg class="i"><use href="#i-plus"/></svg></button>
+            <button id="evZout" aria-label="ซูมออก"><svg class="i"><use href="#i-minus"/></svg></button>
+            <button id="evHere" aria-label="ไปที่ตำแหน่งรถ"><svg class="i"><use href="#i-car"/></svg></button>
+          </div>
+          <div class="ev-toast hide" id="evToast" role="status"></div>
+        </div>
+        <aside class="ev-side" id="evSide" aria-label="ตู้ชาร์จใกล้ที่สุด">
+          <button id="evGrab" class="ev-grab" aria-expanded="true"><b id="evSum">ตู้ชาร์จใกล้ที่สุด</b></button>
+          <div class="ev-pane" id="evPaneList">
+            <div class="ev-ph"><b id="evCount" aria-live="polite">กำลังโหลด…</b><span id="evRef"></span></div>
+            <div class="ev-leg" id="evLeg" aria-label="สัญลักษณ์สถานะ"></div>
+            <div class="ev-src" id="evSrc" role="list" aria-label="แหล่งข้อมูล"></div>
+            <div id="evMsg" role="alert"></div>
+            <div class="ev-list" id="evList"></div>
+          </div>
+          <div class="ev-pane hide" id="evPaneDet"></div>
+        </aside>
+      </div>
+    </section>
+
     <section id="settings" class="sec hide">
       <!-- แจ้งเตือน Telegram (TelegramApi.java · สคริปต์แยกท้ายไฟล์) -->
       <details id="tgCard" class="card">
@@ -473,6 +667,7 @@ form input{min-width:0}
       <button role="tab" aria-selected="true" data-tab="live"><svg class="i"><use href="#i-gauge"/></svg><span>รถ</span></button>
       <button role="tab" aria-selected="false" data-tab="trips"><svg class="i"><use href="#i-route"/></svg><span>ทริป</span></button>
       <button role="tab" aria-selected="false" data-tab="energy"><svg class="i"><use href="#i-zap"/></svg><span>พลังงาน</span></button>
+      <button role="tab" aria-selected="false" data-tab="evmap"><svg class="i"><use href="#i-pin"/></svg><span>ตู้ชาร์จ</span></button>
       <button role="tab" aria-selected="false" data-tab="ai"><svg class="i"><use href="#i-bot"/></svg><span>ผู้ช่วย</span></button>
       <button role="tab" aria-selected="false" data-tab="settings"><svg class="i"><use href="#i-set"/></svg><span>ตั้งค่า</span></button>
     </nav>
@@ -886,6 +1081,37 @@ form input{min-width:0}
   }
   function dcLoad(){ if (T && !document.hidden) avmFetchBase().then(function(){ return api('GET', '/api/cam/clips'); }).then(dcRender).catch(function(){}); }
   dcLoad();
+
+  // ---- ภาพ AI สด: แอป perception บนจอรถ (กล้องหน้า → YOLO → กรอบ+ระยะ) ผ่าน /api/ai/* ----
+  var aivOn = false, aivT = null;
+  var AIV_STATE = {running: 'ทำงาน', reverse: 'หยุด (เกียร์ R)', screen_off: 'หยุด (จอดับ)', cam_off: 'กล้องปิด (รถดับ/หลับ)', no_frame: 'รอภาพจากกล้อง',
+    connecting: 'กำลังต่อ OAKHEN', no_model: 'ไม่มีไฟล์โมเดล', starting: 'กำลังเริ่ม', error: 'ผิดพลาด'};
+  function aivUrl(p, q){ return avmBase + p + '?t=' + encodeURIComponent(T || '') + '&_=' + Date.now() + (q ? '&' + q : ''); }
+  function aivStatus(){
+    if (!T || document.hidden) return;
+    api('GET', '/api/ai/status').then(function(j){
+      var a = j && j.ai;
+      if (!a) { $('aivState').textContent = 'แอป AI ไม่ทำงาน'; return; }
+      var t = AIV_STATE[a.state] || a.state || '–';
+      if (a.state === 'running') t += ' · ' + fmt(a.fps, 1) + ' ภาพ/วิ · ' + (a.delegate || '?') + ' ' + fmt(a.inferMs, 0) + ' ms · เจอ ' + (a.objects ? a.objects.length : 0);
+      $('aivState').textContent = t;
+      $('aivErr').textContent = a.lastError ? ('ล่าสุด: ' + a.lastError) : '';
+    }).catch(function(){ $('aivState').textContent = 'ต่อจอรถไม่ได้'; });
+  }
+  function aivStop(){ aivOn = false; $('aivLive').textContent = 'ดูสด'; $('aivLive').classList.remove('on'); clearTimeout(aivT); }
+  $('aivLive').onclick = function(){
+    var img = $('aivImg');
+    if (aivOn) { img.removeAttribute('src'); $('aivView').classList.add('hide'); aivStop(); return; }
+    aivOn = true; $('aivLive').textContent = 'หยุดดู'; $('aivLive').classList.add('on'); $('aivErr').textContent = '';
+    avmReady().then(function(ok){
+      if (!ok || !aivOn) { aivStop(); return; }
+      $('aivView').classList.remove('hide');
+      img.onerror = function(){ if (img.getAttribute('src')) $('aivErr').textContent = 'โหลดภาพไม่ได้ — แอป AI อาจไม่ทำงาน'; aivStop(); };
+      img.src = aivUrl('/api/ai/live.mjpg', 'fps=4&sec=300&q=70');
+    });
+    aivT = setTimeout(function(){ if (aivOn) aivStop(); }, 301000);
+  };
+  aivStatus(); setInterval(aivStatus, 5000);
   $('acBtn').onclick = function(){ if (last && last.ac != null) hvac('ac=' + (last.ac ? 0 : 1)); };
   document.querySelectorAll('[data-temp]').forEach(function(b){
     b.onclick = function(){ if (last && last.temp != null) hvac('temp=' + (Number(last.temp) + 0.5 * Number(b.dataset.temp))); };
@@ -1300,6 +1526,513 @@ form input{min-width:0}
       try { window.scrollTo(0, 0); } catch (e) {}
     });
   });
+})();
+</script>
+<script>
+/* แผนที่ตู้ชาร์จสด (EvLive: EA Anywhere สด + จุดคงที่ PEA/Tesla/EGAT/MEA/OSM) — แยกจากสคริปต์หลัก ใช้ token เดียวกัน
+   - Leaflet โหลดจาก CDN เฉพาะตอนเปิดแท็บนี้ครั้งแรก (unpkg → jsdelivr สำรอง · ตรวจ SRI) · ไทล์ OpenStreetMap
+   - ตู้ทั้งหมดวาดบน canvas ใบเดียวเอง (ไม่สร้าง marker ต่อจุด) + จัดกลุ่มแบบตารางพิกเซลเมื่อซูมออก → เบาพอสำหรับ WebView 66 ที่ไม่มี JIT
+   - ถ้า CDN โหลดไม่ได้ → แสดงรายการแทน (ทุกฟังก์ชันใช้ได้ยกเว้นแผนที่)
+   - เรียก API ด้วย path สัมพัทธ์เหมือนส่วนอื่น (iPhone file:// ผ่าน native) · รีเฟรชทุก 60 วิ เฉพาะตอนแท็บเปิดอยู่และหน้าไม่ถูกซ่อน */
+(function(){
+  var sec = document.getElementById('evmap'); if (!sec) return;
+  var $ = function(id){ return document.getElementById(id); };
+  var C_AV = '#15803d', C_USE = '#b45309', C_OFF = '#6b7280', C_UNK = '#111827', C_CLAY = '#0e7490';
+  var LBL = {available:'ว่าง', in_use:'ไม่ว่าง (มีคนชาร์จอยู่)', offline:'ขัดข้อง/ปิดปรับปรุง', closed:'ปิดให้บริการ', unknown:'ไม่ทราบสถานะ (ข้อมูลคงที่)'};
+  var SHORT = {available:'ว่าง', in_use:'ไม่ว่าง', offline:'ขัดข้อง', closed:'ปิด', unknown:'ไม่ทราบ'};
+  var CLS = {available:'av', in_use:'use', offline:'off', closed:'off', unknown:'unk'};
+  var RANK = {unknown:0, closed:1, offline:1, in_use:2, available:3};
+  var NET = {ea:'EA Anywhere', pea:'PEA VOLTA', tesla:'Tesla Supercharger', osm:'OpenStreetMap', egat:'EGAT EleXA', mea:'MEA EV'};
+  var SRC_ORDER = ['ea', 'pea', 'tesla', 'egat', 'mea', 'osm'];
+  var BKK = {lat: 13.7563, lng: 100.5018};
+  var LIST_MAX = 60, CELL = 60, NO_CLUSTER_Z = 16;
+  var map = null, cv = null, ctx = null, lastData = null, lastAt = 0;
+  var manual = null, fallback = null, carPos = null, loading = false, centered = false, loadTimer = null, retryN = 0, retryTimer = null, mapFailed = false;
+  var F = {free:false, dc:false, fast:false};
+  var all = [], fl = [], shown = [], sel = null, hits = [], drawRaf = 0, toastT = 0, sheetSmall = false;
+  var errMsg = '', noteMsg = '', eaMsg = '';
+
+  function api(method, path, body){
+    var h = {}, t = null;
+    try { t = localStorage.getItem('ex2token'); } catch (e) {}
+    if (t) h['X-Token'] = t;
+    if (body) h['Content-Type'] = 'application/x-www-form-urlencoded';
+    return fetch(path, {method: method, headers: h, body: body || undefined, cache: 'no-store'})
+      .then(function(r){ return r.json().then(function(j){ j._status = r.status; return j; }); });
+  }
+  function pad(n){ return n < 10 ? '0' + n : '' + n; }
+  function hms(ms){ var d = new Date(ms); return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()); }
+  function el(tag, cls, text){ var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function icon(id, cls){
+    var NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg'), u = document.createElementNS(NS, 'use');
+    s.setAttribute('class', 'i' + (cls ? ' ' + cls : '')); s.setAttribute('aria-hidden', 'true');
+    u.setAttribute('href', '#i-' + id); s.appendChild(u); return s;
+  }
+  function clear(n){ while (n.firstChild) n.removeChild(n.firstChild); }
+  function ago(ms){
+    var s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+    if (s < 45) return 'เมื่อสักครู่';
+    if (s < 3600) return Math.round(s / 60) + ' นาทีที่แล้ว';
+    return hms(ms);
+  }
+
+  // ---- รูปทรงสถานะ (สี + ทรง + สัญลักษณ์) — SVG ค่าคงที่ ไม่มีข้อมูลผู้ใช้ ----
+  var SHP = {
+    av: '<circle cx="12" cy="12" r="11" fill="currentColor"/><path d="M7 12.5l3.2 3.2L17 9" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>',
+    use: '<rect x="1.5" y="1.5" width="21" height="21" rx="6" fill="currentColor"/><path d="M13.2 4.5 7.5 13h4l-1 6.5 5.7-8.5h-4z" fill="#fff"/>',
+    off: '<path d="M12 .8 23.2 12 12 23.2.8 12z" fill="currentColor"/><path d="M8.4 8.4l7.2 7.2M15.6 8.4l-7.2 7.2" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/>',
+    unk: '<circle cx="12" cy="12" r="9.8" fill="#fff" stroke="currentColor" stroke-width="2.6"/><path d="M9.6 9.7a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1.1.9-1.1 1.6M12 17h.01" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>'
+  };
+  function shape(st, sz){
+    var c = CLS[st] || 'unk', w = el('span', 'ev-ic c-' + c);
+    w.style.display = 'flex'; w.innerHTML = '<svg class="ev-shp" width="' + sz + '" height="' + sz + '" viewBox="0 0 24 24" aria-hidden="true">' + SHP[c] + '</svg>';
+    return w;
+  }
+
+  // ---- ข้อมูลสถานี ----
+  function csOf(s){ return s.connectors || []; }
+  function hasDC(s){ var c = csOf(s); for (var i = 0; i < c.length; i++) if (c[i].kind === 'DC') return true; return false; }
+  function maxKw(s){ var c = csOf(s), m = 0; for (var i = 0; i < c.length; i++) if (c[i].kw && c[i].kw > m) m = c[i].kw; return m; }
+  function availSum(s){
+    var c = csOf(s), a = 0, t = 0, k = false;
+    for (var i = 0; i < c.length; i++) if (c[i].available != null) { k = true; a += c[i].available; t += (c[i].total != null ? c[i].total : c[i].available); }
+    return {a: a, t: t, known: k};
+  }
+  function kwTxt(kw){ return kw % 1 ? kw.toFixed(1) : '' + kw; }
+  function hav(a, b, c, d){
+    var R = 6371000, r = Math.PI / 180, dl = (c - a) * r, dg = (d - b) * r;
+    var x = Math.sin(dl / 2) * Math.sin(dl / 2) + Math.cos(a * r) * Math.cos(c * r) * Math.sin(dg / 2) * Math.sin(dg / 2);
+    return 2 * R * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
+  }
+  function distParts(m){ return m < 950 ? [Math.round(m / 10) * 10 || 10, 'ม.'] : [m < 10000 ? (m / 1000).toFixed(1) : '' + Math.round(m / 1000), 'กม.']; }
+  function distTxt(m){ var p = distParts(m); return p[0] + ' ' + p[1]; }
+  function ref(){ return manual ? {lat: manual.lat, lng: manual.lng, car: false} : (carPos ? {lat: carPos.lat, lng: carPos.lng, car: true} : (fallback ? {lat: fallback.lat, lng: fallback.lng, car: false} : null)); }
+  function refTxt(){ var r = ref(); return !r ? '' : (r.car ? 'ระยะจากรถ' : 'ระยะจากจุดที่ค้น'); }
+  function keyOf(s){ return s.src + '|' + s.id; }
+
+  function match(s){
+    if (F.free && s.status !== 'available') return false;
+    if (F.dc && !hasDC(s)) return false;
+    if (F.fast && maxKw(s) < 50) return false;
+    return true;
+  }
+  function recompute(){
+    var j = lastData, r = ref(), i, s;
+    all = j ? j.stations : [];
+    var nf = 0, nd = 0, nk = 0;
+    for (i = 0; i < all.length; i++) {
+      s = all[i];
+      s._d = r ? hav(r.lat, r.lng, s.lat, s.lng) : 0;
+      if (s.status === 'available') nf++;
+      if (hasDC(s)) nd++;
+      if (maxKw(s) >= 50) nk++;
+    }
+    $('evNFree').textContent = j ? nf : '–'; $('evNDC').textContent = j ? nd : '–'; $('evNFast').textContent = j ? nk : '–';
+    fl = [];
+    for (i = 0; i < all.length; i++) if (match(all[i])) fl.push(all[i]);
+    // สดว่างขึ้นก่อน → ใช้อยู่ → ไม่ทราบ/จุดคงที่ → ปิด/เสีย · ในกลุ่มเดียวกันใกล้ก่อน
+    var GRP = {available: 0, in_use: 1, unknown: 2, offline: 3, closed: 3};
+    function grp(s){ var g = GRP[s.status]; return g === undefined ? 2 : g; }
+    fl.sort(function(a, b){ return grp(a) - grp(b) || a._d - b._d; });
+  }
+
+  // ---- โหลด Leaflet (CDN) ----
+  var LF = '1.9.4', SRI_JS = 'sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=', SRI_CSS = 'sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=';
+  var CDNS = ['https://unpkg.com/leaflet@' + LF + '/dist/', 'https://cdn.jsdelivr.net/npm/leaflet@' + LF + '/dist/'];
+  var lfP = null;
+  function addTag(tag, attrs){
+    return new Promise(function(res, rej){
+      var e = document.createElement(tag);
+      for (var k in attrs) e[k] = attrs[k];
+      e.onload = function(){ res(); }; e.onerror = function(){ if (e.parentNode) e.parentNode.removeChild(e); rej(new Error('cdn')); };
+      document.head.appendChild(e);
+    });
+  }
+  function loadLeaflet(){
+    if (window.L && window.L.map) return Promise.resolve();
+    if (lfP) return lfP;
+    var i = 0;
+    function tryNext(){
+      if (i >= CDNS.length) { lfP = null; return Promise.reject(new Error('cdn')); }
+      var base = CDNS[i++];
+      return addTag('link', {rel: 'stylesheet', href: base + 'leaflet.css', integrity: SRI_CSS, crossOrigin: 'anonymous'})
+        .then(function(){ return addTag('script', {src: base + 'leaflet.js', integrity: SRI_JS, crossOrigin: 'anonymous'}); })
+        .catch(function(){ return tryNext(); });
+    }
+    lfP = tryNext();
+    return lfP;
+  }
+
+  function initMap(){
+    if (map) return;
+    map = L.map('evMapEl', {zoomControl: false, attributionControl: true, zoomAnimation: false, markerZoomAnimation: false, fadeAnimation: false}).setView([BKK.lat, BKK.lng], 12);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '© OpenStreetMap'}).addTo(map);
+    map.attributionControl.setPrefix(false); map.attributionControl.setPosition('bottomleft');
+    cv = $('evCv'); ctx = cv.getContext('2d');
+    map.on('move zoom resize', sched);
+    map.on('dragend', function(){   // ผู้ใช้ลากไปดูที่อื่น → ค้นรอบจุดกลางใหม่ (ไม่ตามรถอีก จนกดปุ่มตำแหน่งรถ)
+      clearTimeout(loadTimer);
+      loadTimer = setTimeout(searchHere, 700);
+    });
+    map.on('click', onMapClick);
+  }
+  function mapKm(){
+    try { var b = map.getBounds(); return Math.max(5, Math.min(80, Math.ceil(map.getCenter().distanceTo(b.getNorthEast()) / 1000))); } catch (e) { return 25; }
+  }
+  function searchHere(){
+    if (!map) return;
+    var c = map.getCenter();
+    manual = {lat: c.lat, lng: c.lng, km: mapKm()};
+    load(true);
+  }
+
+  // ---- วาดแผนที่บน canvas: ตู้เดี่ยว + กลุ่ม ----
+  function sched(){ if (!drawRaf) drawRaf = requestAnimationFrame(draw); }
+  function rr(x, y, w, h, r){
+    ctx.beginPath(); ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r); ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h); ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r); ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y);
+  }
+  function drawSt(x, y, r, st){
+    var c = CLS[st] || 'unk';
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.beginPath();
+    if (c === 'use') rr(x - r, y - r, 2 * r, 2 * r, r * .32);
+    else if (c === 'off') { var d = r * 1.18; ctx.moveTo(x, y - d); ctx.lineTo(x + d, y); ctx.lineTo(x, y + d); ctx.lineTo(x - d, y); ctx.closePath(); }
+    else ctx.arc(x, y, r, 0, 6.2832);
+    ctx.lineWidth = 3.5; ctx.strokeStyle = '#fff'; ctx.stroke();
+    ctx.fillStyle = c === 'av' ? C_AV : c === 'use' ? C_USE : c === 'off' ? C_OFF : '#fff'; ctx.fill();
+    if (c === 'unk') { ctx.lineWidth = 2.6; ctx.strokeStyle = C_UNK; ctx.stroke(); }
+    ctx.strokeStyle = '#fff'; ctx.fillStyle = '#fff'; ctx.lineWidth = Math.max(2, r * .22);
+    var k = r / 12;
+    if (c === 'av') { ctx.beginPath(); ctx.moveTo(x - 5 * k, y + .3 * k); ctx.lineTo(x - 1.8 * k, y + 3.6 * k); ctx.lineTo(x + 5 * k, y - 3.5 * k); ctx.stroke(); }
+    else if (c === 'use') { ctx.beginPath(); ctx.moveTo(x + 1.3 * k, y - 7 * k); ctx.lineTo(x - 4.5 * k, y + 1.2 * k); ctx.lineTo(x - .3 * k, y + 1.2 * k); ctx.lineTo(x - 1.3 * k, y + 7 * k); ctx.lineTo(x + 4.5 * k, y - 1.2 * k); ctx.lineTo(x + .3 * k, y - 1.2 * k); ctx.closePath(); ctx.fill(); }
+    else if (c === 'off') { ctx.beginPath(); ctx.moveTo(x - 3.6 * k, y - 3.6 * k); ctx.lineTo(x + 3.6 * k, y + 3.6 * k); ctx.moveTo(x + 3.6 * k, y - 3.6 * k); ctx.lineTo(x - 3.6 * k, y + 3.6 * k); ctx.stroke(); }
+    else { ctx.fillStyle = C_UNK; ctx.font = '800 ' + Math.round(r * 1.25) + 'px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('?', x, y + 1); }
+  }
+  function draw(){
+    drawRaf = 0;
+    if (!map || !cv || !isShown()) return;
+    var box = $('evMapBox'), w = box.clientWidth, h = box.clientHeight; if (!w || !h) return;
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+    hits = [];
+    var z = map.getZoom(), cell = z >= NO_CLUSTER_Z ? 0 : CELL, i, s, p, pts = [], pad = 30;
+    for (i = 0; i < fl.length; i++) {
+      s = fl[i]; p = map.latLngToContainerPoint([s.lat, s.lng]);
+      if (p.x < -pad || p.y < -pad || p.x > w + pad || p.y > h + pad) continue;
+      pts.push({s: s, x: p.x, y: p.y});
+    }
+    var singles = [], clusters = [];
+    if (cell) {
+      var g = {}, key, o;
+      for (i = 0; i < pts.length; i++) {
+        o = pts[i]; key = Math.floor(o.x / cell) + ':' + Math.floor(o.y / cell);
+        if (!g[key]) g[key] = {n: 0, sx: 0, sy: 0, av: 0, m: []};
+        var q = g[key]; q.n++; q.sx += o.x; q.sy += o.y; if (o.s.status === 'available') q.av++; q.m.push(o);
+      }
+      for (key in g) { if (g[key].n === 1) singles.push(g[key].m[0]); else clusters.push(g[key]); }
+    } else singles = pts;
+    singles.sort(function(a, b){ return RANK[a.s.status] - RANK[b.s.status] || (a.s.live ? 1 : 0) - (b.s.live ? 1 : 0); });
+    for (i = 0; i < singles.length; i++) {
+      var o2 = singles[i], r2 = o2.s.live ? 14 : 10;
+      drawSt(o2.x, o2.y, r2, o2.s.status);
+      hits.push({x: o2.x, y: o2.y, r: r2, s: o2.s});
+    }
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (i = 0; i < clusters.length; i++) {
+      var c = clusters[i], cx = c.sx / c.n, cy = c.sy / c.n, cr = c.n < 10 ? 19 : c.n < 100 ? 23 : 27;
+      if (c.av) { ctx.beginPath(); ctx.arc(cx, cy, cr + 5, 0, 6.2832); ctx.lineWidth = 5; ctx.strokeStyle = C_AV; ctx.stroke(); }
+      ctx.beginPath(); ctx.arc(cx, cy, cr, 0, 6.2832); ctx.fillStyle = C_CLAY; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.font = '800 ' + (c.n < 100 ? 17 : 15) + 'px sans-serif'; ctx.fillText('' + c.n, cx, cy + 1);
+      hits.push({x: cx, y: cy, r: cr + 5, c: c});
+    }
+    if (sel) {   // เน้นตู้ที่เลือก
+      p = map.latLngToContainerPoint([sel.lat, sel.lng]);
+      ctx.beginPath(); ctx.arc(p.x, p.y, 26, 0, 6.2832); ctx.lineWidth = 6; ctx.strokeStyle = '#fff'; ctx.stroke();
+      ctx.beginPath(); ctx.arc(p.x, p.y, 26, 0, 6.2832); ctx.lineWidth = 3; ctx.strokeStyle = C_CLAY; ctx.stroke();
+      drawSt(p.x, p.y, 15, sel.status);
+    }
+    if (carPos) {   // รถ
+      p = map.latLngToContainerPoint([carPos.lat, carPos.lng]);
+      ctx.beginPath(); ctx.arc(p.x, p.y, 13, 0, 6.2832); ctx.fillStyle = '#2563eb'; ctx.fill(); ctx.lineWidth = 4; ctx.strokeStyle = '#fff'; ctx.stroke();
+      ctx.beginPath(); ctx.arc(p.x, p.y, 4, 0, 6.2832); ctx.fillStyle = '#fff'; ctx.fill();
+      ctx.font = '800 14px sans-serif'; ctx.lineWidth = 4; ctx.strokeStyle = '#fff'; ctx.strokeText('รถ', p.x, p.y - 24); ctx.fillStyle = '#1d4ed8'; ctx.fillText('รถ', p.x, p.y - 24);
+    }
+  }
+  function onMapClick(e){
+    var x = e.containerPoint.x, y = e.containerPoint.y, best = null, bd = 1e9, i, d, lim;
+    for (i = 0; i < hits.length; i++) {
+      d = Math.sqrt((hits[i].x - x) * (hits[i].x - x) + (hits[i].y - y) * (hits[i].y - y));
+      lim = Math.max(hits[i].r, 22) + 6;   // พื้นที่แตะ ≥ ~56px
+      if (d < lim && d < bd) { bd = d; best = hits[i]; }
+    }
+    if (!best) { if (sel) closeDetail(); return; }
+    if (best.s) openDetail(best.s, false); else zoomCluster(best.c);
+  }
+  function zoomCluster(c){
+    var pts = [], i, z0 = map.getZoom();
+    for (i = 0; i < c.m.length; i++) pts.push([c.m[i].s.lat, c.m[i].s.lng]);
+    map.fitBounds(L.latLngBounds(pts), {padding: [80, 80], maxZoom: 17, animate: false});
+    if (map.getZoom() <= z0) map.setZoom(Math.min(19, z0 + 2), {animate: false});
+  }
+
+  // ---- ดึงข้อมูล ----
+  function url(){
+    var p = manual || fallback;
+    return '/api/evmap' + (p ? '?lat=' + p.lat.toFixed(5) + '&lng=' + p.lng.toFixed(5) + '&km=' + (p.km || 25) : '');
+  }
+  function load(force){
+    if (loading) return;
+    loading = true; errMsg = ''; showNotes();
+    var redo = false;
+    api('GET', url()).then(function(j){
+      if (j._status === 401) { errMsg = 'มือถือนี้ยังไม่ได้จับคู่กับรถ'; return; }
+      if (j._status === 409 && j.error === 'no_location' && !manual && !fallback) {   // รถไม่มี GPS → เริ่มที่กรุงเทพ ลากไปที่อื่นได้
+        fallback = {lat: BKK.lat, lng: BKK.lng, km: 25};
+        noteMsg = 'ยังไม่รู้ตำแหน่งรถ — แสดงรอบกรุงเทพ ลากแผนที่แล้วกด "ค้นแถวนี้" เพื่อดูที่อื่น';
+        redo = true; return;
+      }
+      if (!j.stations) { errMsg = 'โหลดข้อมูลตู้ชาร์จไม่ได้' + (j.error ? ' (' + j.error + ')' : ''); return; }
+      if (!manual && !fallback) { carPos = {lat: j.center.lat, lng: j.center.lng}; noteMsg = ''; }
+      lastData = j; lastAt = Date.now();
+      render();
+      var loadingSrc = false;
+      for (var k in j.sources) if (j.sources[k].err === 'loading') loadingSrc = true;
+      clearTimeout(retryTimer);
+      if (loadingSrc && retryN++ < 6) retryTimer = setTimeout(function(){ if (isShown()) load(true); }, 8000);   // จุดคงที่กำลังโหลดครั้งแรกเบื้องหลัง
+      else if (!loadingSrc) retryN = 0;
+    }).catch(function(){ errMsg = 'ต่อจอรถไม่ได้'; })
+      .then(function(){ loading = false; if (!lastData) renderList(); showNotes(); if (redo) load(true); });
+  }
+
+  // ---- ส่วนแสดงผล ----
+  function note(kind, text){ var d = el('div', 'ev-note' + (kind === 'warn' ? ' warn' : '')); d.appendChild(icon(kind === 'warn' ? 'alert' : 'info')); d.appendChild(el('span', null, text)); return d; }
+  function showNotes(){
+    var a = [];
+    if (errMsg) a.push(['warn', errMsg]);
+    if (eaMsg) a.push(['warn', eaMsg]);
+    if (noteMsg) a.push(['info', noteMsg]);
+    if (mapFailed) a.push(['warn', 'โหลดแผนที่ไม่ได้ (ต้องมีอินเทอร์เน็ตเพื่อโหลด Leaflet/OpenStreetMap) — แสดงเป็นรายการแทน']);
+    var host = mapFailed ? $('evMsg') : $('evBanner'), other = mapFailed ? $('evBanner') : $('evMsg');
+    clear(other); clear(host);
+    for (var i = 0; i < a.length; i++) host.appendChild(note(a[i][0], a[i][1]));
+  }
+  function renderLegend(){
+    var lg = $('evLeg'); if (lg.firstChild) return;
+    ['available', 'in_use', 'offline', 'unknown'].forEach(function(st){
+      var sp = el('span'); sp.appendChild(shape(st, 18)); sp.appendChild(document.createTextNode(SHORT[st])); lg.appendChild(sp);
+    });
+    var cl = el('span', null, 'เลขในวง = หลายตู้ (วงเขียว = มีว่าง)'); cl.style.color = 'var(--muted)'; lg.appendChild(cl);
+  }
+  function renderSrc(){
+    var box = $('evSrc'); clear(box); var j = lastData; if (!j) return;
+    var anyBad = false;
+    for (var i = 0; i < SRC_ORDER.length; i++) {
+      var k = SRC_ORDER[i], so = j.sources[k]; if (!so) continue;
+      var nm = (NET[k] || k).split(' ')[0], bad = !so.ok && so.err !== 'loading';
+      if (bad) anyBad = true;
+      var sp = el('span', 'ev-sp' + (bad ? ' bad' : '')); sp.setAttribute('role', 'listitem');
+      if (bad) { sp.appendChild(icon('alert')); sp.appendChild(document.createTextNode(nm + ' ขัดข้อง')); sp.title = (so.err || '') + ''; }
+      else if (so.err === 'loading') sp.appendChild(document.createTextNode(nm + ' กำลังโหลด…'));
+      else sp.appendChild(document.createTextNode(nm + ' ' + so.count));
+      box.appendChild(sp);
+    }
+    box.className = 'ev-src' + (anyBad ? '' : ' allok');
+  }
+  function statusText(s){
+    if (s.status === 'available') { var u = availSum(s); return 'ว่าง' + (u.known ? ' ' + u.a + '/' + u.t : ''); }
+    return SHORT[s.status] || s.status;
+  }
+  function rowEl(s, i){
+    var b = el('button', 'ev-row' + (sel && keyOf(sel) === keyOf(s) ? ' sel' : '')); b.setAttribute('data-i', i); b.type = 'button';
+    var kw = maxKw(s), net = NET[s.src] || s.src;
+    b.setAttribute('aria-label', (s.name || 'ตู้ชาร์จ') + ' ' + (SHORT[s.status] || '') + ' ห่าง ' + distTxt(s._d));
+    b.appendChild(shape(s.status, 36));
+    var tx = el('span', 'ev-tx'); tx.appendChild(el('span', 'nm', s.name || 'ตู้ชาร์จ'));
+    var ln = el('span', 'ln'), st = el('span', 'stt c-' + (CLS[s.status] || 'unk'), statusText(s));
+    ln.appendChild(st);
+    ln.appendChild(document.createTextNode(' · ' + net + (kw ? ' · ' + (hasDC(s) ? 'DC ' : 'AC ') + kwTxt(kw) + ' kW' : '')));
+    tx.appendChild(ln); b.appendChild(tx);
+    var dp = distParts(s._d), d = el('span', 'ev-dist', dp[0]); d.appendChild(el('small', null, dp[1])); b.appendChild(d);
+    return b;
+  }
+  function emptyEl(ic, text, btn, fn, spin){
+    var d = el('div', 'ev-empty');
+    if (spin) d.appendChild(el('div', 'ev-spin')); else d.appendChild(icon(ic));
+    d.appendChild(el('div', null, text));
+    if (btn) { var b = el('button', 'primary', btn); b.onclick = fn; d.appendChild(b); }
+    return d;
+  }
+  function renderList(){
+    var box = $('evList'), keep = box.scrollTop; clear(box);
+    if (!lastData) {
+      $('evCount').textContent = loading ? 'กำลังโหลด…' : 'ยังไม่มีข้อมูล'; $('evRef').textContent = '';
+      box.appendChild(errMsg ? emptyEl('alert', errMsg, 'ลองใหม่', function(){ load(true); }) : emptyEl('', 'กำลังโหลดตู้ชาร์จ…', null, null, true));
+      return;
+    }
+    shown = fl.slice(0, LIST_MAX);
+    var any = F.free || F.dc || F.fast;
+    $('evCount').textContent = fl.length ? (fl.length > shown.length ? 'ใกล้สุด ' + shown.length + ' จาก ' + fl.length + ' จุด' : fl.length + ' จุด') + (any ? ' (กรองอยู่)' : '') : 'ไม่พบตู้';
+    $('evRef').textContent = refTxt(); $('evSum').textContent = $('evCount').textContent + (refTxt() ? ' · ' + refTxt() : '');
+    if (!fl.length) {
+      box.appendChild(any ? emptyEl('info', 'ไม่พบตู้ตามตัวกรองในพื้นที่นี้', 'ล้างตัวกรอง', function(){ F.free = F.dc = F.fast = false; applyF(); })
+                          : emptyEl('info', 'ไม่พบตู้ในพื้นที่นี้ — ลากแผนที่ไปที่อื่นแล้วกด "ค้นแถวนี้"'));
+      return;
+    }
+    for (var i = 0; i < shown.length; i++) box.appendChild(rowEl(shown[i], i));
+    box.scrollTop = keep;
+  }
+  function updAge(){
+    var a = $('evAge'); if (!lastData) { a.textContent = ''; return; }
+    var old = Date.now() - lastAt > 150000;
+    a.textContent = (old ? 'ข้อมูลเก่า · ' : '') + 'อัปเดต ' + hms(lastData.updated);
+    a.className = 'ev-age' + (old ? ' stale' : '');
+  }
+  function render(){
+    var j = lastData; if (!j) return;
+    var live = j.sources.ea || {};
+    eaMsg = live.ok === false ? 'ข้อมูลสด EA ใช้ไม่ได้ตอนนี้' + (live.err ? ' (' + live.err + ')' : '') + (live.ts ? ' · ใช้ข้อมูลเก่าตั้งแต่ ' + hms(live.ts) : '') : '';
+    if (map && !centered) { centered = true; map.setView([j.center.lat, j.center.lng], 13, {animate: false}); }
+    recompute(); renderSrc(); renderList(); updAge(); showNotes();
+    if (sel) {   // อัปเดตรายละเอียดตู้ที่เปิดอยู่ให้เป็นสถานะล่าสุด
+      for (var i = 0; i < all.length; i++) if (keyOf(all[i]) === keyOf(sel)) { sel = all[i]; break; }
+      renderDetail();
+    }
+    sched();
+  }
+  function applyF(){
+    ['evFree', 'evDC', 'evFast'].forEach(function(id){ var k = id === 'evFree' ? 'free' : id === 'evDC' ? 'dc' : 'fast'; $(id).setAttribute('aria-pressed', F[k] ? 'true' : 'false'); });
+    recompute(); renderList(); sched();
+  }
+
+  // ---- รายละเอียดตู้ ----
+  function showPane(det){
+    $('evPaneList').classList.toggle('hide', det); $('evPaneDet').classList.toggle('hide', !det);
+    var side = $('evSide');
+    if (det) { sheetSmall = false; side.classList.remove('small'); side.classList.add('big'); }
+    else side.classList.remove('big');
+    $('evGrab').setAttribute('aria-expanded', sheetSmall ? 'false' : 'true');
+  }
+  function infoRow(ic, parts){
+    var d = el('div'); d.appendChild(icon(ic));
+    var t = el('span'); for (var i = 0; i < parts.length; i++) t.appendChild(typeof parts[i] === 'string' ? document.createTextNode(parts[i]) : parts[i]);
+    d.appendChild(t); return d;
+  }
+  function renderDetail(){
+    var s = sel, box = $('evPaneDet'); if (!s) return;
+    var old = box.querySelector('.ev-db'), keep = old ? old.scrollTop : 0;
+    clear(box);
+    var c = CLS[s.status] || 'unk', u = availSum(s);
+    var h = el('div', 'ev-dh'), back = el('button', 'ev-back'); back.type = 'button'; back.setAttribute('aria-label', 'กลับไปรายการ'); back.appendChild(icon('chev')); back.onclick = closeDetail;
+    h.appendChild(back); h.appendChild(el('h3', null, s.name || 'ตู้ชาร์จ')); box.appendChild(h);
+    var db = el('div', 'ev-db');
+    var sb = el('div', 'ev-stb ' + c); sb.appendChild(shape(s.status, 40));
+    var st = el('span'); st.appendChild(document.createTextNode(LBL[s.status] || s.status));
+    if (u.known && (s.status === 'available' || s.status === 'in_use')) st.appendChild(el('small', null, 'ว่าง ' + u.a + ' จาก ' + u.t + ' หัว'));
+    sb.appendChild(st); db.appendChild(sb);
+    var meta = el('div', 'ev-meta');
+    meta.appendChild(infoRow('plug', ['เครือข่าย ', el('b', null, NET[s.src] || s.src)]));
+    meta.appendChild(infoRow('car', [refTxt().replace('ระยะ', 'ห่าง') + ' ', el('b', null, distTxt(s._d))]));
+    if (s.addr) meta.appendChild(infoRow('pin', [s.addr]));
+    meta.appendChild(infoRow('clock', s.live ? ['อัปเดต ' + hms(s.updated) + ' (' + ago(s.updated) + ')'] : ['ตำแหน่งจากฐานข้อมูลคงที่ — ไม่มีสถานะสด']));
+    db.appendChild(meta);
+    db.appendChild(el('div', 'ev-h4', 'หัวชาร์จ'));
+    var cs = csOf(s);
+    if (!cs.length) db.appendChild(el('div', 'muted', s.live ? 'ไม่มีข้อมูลหัวชาร์จ' : 'ไม่มีข้อมูลหัวชาร์จ (ข้อมูลคงที่)'));
+    for (var i = 0; i < cs.length; i++) {
+      var x = cs[i], r = el('div', 'ev-cn'); r.appendChild(icon('plug'));
+      var ty = el('div', 'ty', x.type || x.kind || 'หัวชาร์จ'); ty.appendChild(el('span', x.kind === 'DC' ? 'dc' : 'ac', x.kind === 'DC' ? 'DC' : 'AC')); r.appendChild(ty);
+      if (x.kw) { var kw = el('div', 'kw', kwTxt(x.kw)); kw.appendChild(el('small', null, 'kW')); r.appendChild(kw); }
+      var av = el('div', 'av');
+      if (x.available == null) { av.appendChild(shape('unknown', 24)); av.appendChild(document.createTextNode(x.total != null ? x.total + ' หัว' : 'ไม่ทราบ')); av.className += ' c-unk'; }
+      else { var free = x.available > 0; av.className += free ? ' c-av' : ' c-use'; av.appendChild(shape(free ? 'available' : 'in_use', 24)); av.appendChild(document.createTextNode((free ? 'ว่าง ' : 'เต็ม ') + x.available + (x.total != null ? '/' + x.total : ''))); }
+      r.appendChild(av); db.appendChild(r);
+    }
+    box.appendChild(db);
+    var df = el('div', 'ev-df'), go = el('button', 'primary ev-go'); go.type = 'button'; go.appendChild(icon('route')); go.appendChild(document.createTextNode('นำทางไปที่นี่'));
+    go.onclick = function(){
+      var lab = go.lastChild; go.disabled = true; lab.nodeValue = 'กำลังเปิด Google Maps…';
+      api('POST', '/api/evmap/nav', 'lat=' + s.lat + '&lng=' + s.lng + '&name=' + encodeURIComponent(s.name || ''))
+        .then(function(j){ lab.nodeValue = j.ok ? 'เปิดนำทางบนจอรถแล้ว' : 'เปิดนำทางไม่ได้'; })
+        .catch(function(){ lab.nodeValue = 'ต่อจอรถไม่ได้'; })
+        .then(function(){ setTimeout(function(){ go.disabled = false; lab.nodeValue = 'นำทางไปที่นี่'; }, 4000); });
+    };
+    df.appendChild(go); box.appendChild(df);
+    db.scrollTop = keep;
+  }
+  function openDetail(s, center){
+    sel = s; renderDetail(); showPane(true);
+    if (map) {
+      map.invalidateSize({animate: false});   // ชีตเปลี่ยนความสูง → แผนที่เปลี่ยนขนาด
+      var z = map.getZoom();
+      if (center) map.setView([s.lat, s.lng], z < 15 ? 15 : z, {animate: false});
+      else if (!map.getBounds().pad(-0.1).contains([s.lat, s.lng])) map.panTo([s.lat, s.lng], {animate: false});
+    }
+    sched(); renderList();
+  }
+  function closeDetail(){
+    sel = null; showPane(false); if (map) map.invalidateSize({animate: false}); renderList(); sched();
+    var r = $('evList').querySelector('.sel'); if (r) $('evList').scrollTop = Math.max(0, r.offsetTop - 80);
+  }
+  function toast(t){
+    var e = $('evToast'); e.textContent = t; e.classList.remove('hide');
+    clearTimeout(toastT); toastT = setTimeout(function(){ e.classList.add('hide'); }, 3500);
+  }
+  function pickNearest(){
+    if (!lastData) { toast('ยังไม่มีข้อมูลตู้ชาร์จ'); return; }
+    var best = null, bestLive = null, i, s;
+    for (i = 0; i < fl.length; i++) {   // fl เรียงตามระยะ และเคารพตัวกรอง DC/เร็ว อยู่แล้ว
+      s = fl[i]; if (s.status !== 'available') continue;
+      if (!best) best = s;
+      if (s.live) { bestLive = s; break; }
+    }
+    var p = bestLive || best;
+    if (!p) { toast('ไม่พบตู้ว่าง' + (F.dc || F.fast ? 'ตามตัวกรอง' : '') + 'ในพื้นที่นี้'); return; }
+    if (!bestLive) toast('ไม่มีตู้ว่างแบบสถานะสด — แสดงตู้ใกล้สุดที่ระบุว่าว่าง');
+    openDetail(p, true);
+  }
+
+  function isShown(){ return !sec.classList.contains('hide') && !document.hidden; }
+  function show(){
+    document.body.classList.add('ev-on'); renderLegend(); updAge();
+    if (map) { setTimeout(function(){ map.invalidateSize(); sched(); }, 60); if (!lastData || Date.now() - lastAt > 60000) load(); return; }
+    if (mapFailed) { if (!lastData || Date.now() - lastAt > 60000) load(); return; }
+    renderList();
+    loadLeaflet().then(function(){ initMap(); mapFailed = false; load(); setTimeout(function(){ map.invalidateSize(); sched(); }, 60); }).catch(function(){
+      mapFailed = true; sec.classList.add('ev-nomap'); showNotes(); load();
+    });
+  }
+  function hide(){ document.body.classList.remove('ev-on'); clearTimeout(retryTimer); }
+
+  $('evFree').onclick = function(){ F.free = !F.free; applyF(); };
+  $('evDC').onclick = function(){ F.dc = !F.dc; applyF(); };
+  $('evFast').onclick = function(){ F.fast = !F.fast; applyF(); };
+  $('evNear').onclick = pickNearest;
+  $('evHere').onclick = function(){
+    manual = null; centered = false;
+    if (map) { map.invalidateSize(); if (carPos) { map.setView([carPos.lat, carPos.lng], Math.max(map.getZoom(), 13), {animate: false}); centered = true; } }
+    load(true);
+  };
+  $('evSearch').onclick = function(){ if (map) searchHere(); else load(true); };
+  $('evZin').onclick = function(){ if (map) map.zoomIn(1, {animate: false}); };
+  $('evZout').onclick = function(){ if (map) map.zoomOut(1, {animate: false}); };
+  $('evGrab').onclick = function(){ sheetSmall = !sheetSmall; $('evSide').classList.toggle('small', sheetSmall); $('evGrab').setAttribute('aria-expanded', sheetSmall ? 'false' : 'true'); setTimeout(function(){ if (map) map.invalidateSize(); sched(); }, 30); };
+  $('evList').addEventListener('click', function(e){
+    var r = e.target.closest ? e.target.closest('.ev-row') : null; if (!r) return;
+    var s = shown[+r.getAttribute('data-i')]; if (s) openDetail(s, true);
+  });
+  (function(){ var sp = $('evFreeSh'); sp.style.display = 'flex'; sp.appendChild(shape('available', 22)); })();
+
+  document.querySelectorAll('[role=tab]').forEach(function(b){
+    b.addEventListener('click', function(){
+      var on = b.dataset.tab === 'evmap';
+      sec.classList.toggle('hide', !on);
+      if (on) show(); else hide();
+    });
+  });
+  setInterval(function(){ if (isShown()) { updAge(); if (!loading && Date.now() - lastAt >= 55000) load(); } }, 10000);   // 60 วิ เฉพาะตอนมองเห็นอยู่
+  document.addEventListener('visibilitychange', function(){ if (isShown()) { if (Date.now() - lastAt > 60000) load(); sched(); } });
 })();
 </script>
 </body>

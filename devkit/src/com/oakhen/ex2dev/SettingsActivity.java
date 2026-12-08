@@ -66,6 +66,7 @@ public class SettingsActivity extends Activity {
             {"car", "ระบบรถ", "#475569"},
             {"snowflake", ClimatePage.TITLE, "#0284C7"},
             {"battery-medium", "พลังงาน", "#059669"},
+            {"video", DashCamPage.TITLE, "#DC2626"},
             {"refresh-cw", "อัปเดต & ธีม", "#4F46E5"},
     };
 
@@ -217,6 +218,7 @@ public class SettingsActivity extends Activity {
             case 6: pageCar(); break;
             case 7: ClimatePage.fill(this, content, dark); break;
             case 8: content.addView(new EnergyPage(this, dark)); break;
+            case 9: content.addView(new DashCamPage(this, dark)); break;
             default: pageAbout(); break;
         }
         contentScroll.scrollTo(0, 0);

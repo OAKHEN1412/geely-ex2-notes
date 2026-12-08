@@ -426,7 +426,8 @@ final class WebDash {
         String tok = r.headers.get("x-token");
         if (tok == null && r.method.equals("GET") && (p.equals("/trips.csv")
                 || p.equals("/api/avm/snap") || p.equals("/api/avm/live") || p.equals("/api/avm/clip")
-                || p.equals("/api/cam/snap") || p.equals("/api/cam/live") || p.equals("/api/cam/clip"))) tok = r.query.get("t");   // <img>/<video> ส่ง header ไม่ได้
+                || p.equals("/api/cam/snap") || p.equals("/api/cam/live") || p.equals("/api/cam/clip")
+                || p.equals("/api/ai/live.mjpg"))) tok = r.query.get("t");   // <img>/<video> ส่ง header ไม่ได้
         if (!r.trusted && !authed(tok, r.local)) { json(out, 401, "{\"error\":\"unpaired\"}"); return; }
 
         if (p.startsWith("/api/climate")) { int[] code = {200}; String body = ClimateApi.handle(sApp, r.method, p, r.form, code); json(out, code[0], body); return; }
@@ -434,6 +435,7 @@ final class WebDash {
         if (r.method.equals("GET") && p.equals("/api/trips")) { json(out, 200, trips()); return; }
         if (r.method.equals("GET") && p.equals("/api/energy")) { json(out, 200, EnergyApi.json(sApp)); return; }
         if (r.method.equals("GET") && p.equals("/trips.csv")) { csv(out); return; }
+        if (p.startsWith("/api/evmap")) { evmap(r, p, out); return; }   // แผนที่ตู้ชาร์จสด (EvLive: EA สด + จุดคงที่)
         if (r.method.equals("POST") && p.equals("/api/hvac")) {
             String err = hvac(r.form);
             if (err != null) { json(out, 400, "{\"error\":\"" + err + "\"}"); return; }
@@ -468,7 +470,8 @@ final class WebDash {
             return;
         }
         if (p.startsWith("/api/avm/")) { avm(r, p, out); return; }   // จับภาพ/อัดกล้องรอบคันจากหน้าจอ (docs/19)
-        if (p.startsWith("/api/cam/")) { cam(r, p, out); return; }   // กล้องติดรถจากกล้องตัวรถ ไม่ขึ้นจอ (CarCam, docs/19 เฟส 5)
+        if (p.startsWith("/api/cam/")) { cam(r, p, out); return; }
+        if (p.startsWith("/api/ai/")) { ai(r, p, out); return; }   // ภาพ AI สด: proxy แอป com.oakhen.perception (127.0.0.1:47811)   // กล้องติดรถจากกล้องตัวรถ ไม่ขึ้นจอ (CarCam, docs/19 เฟส 5)
         if (r.method.equals("GET") && p.equals("/api/summary")) {
             try { json(out, 200, ClaudeAgent.tripSummary(sApp)); } catch (Throwable t) { json(out, 500, "{\"error\":\"summary\"}"); }
             return;
@@ -550,6 +553,92 @@ final class WebDash {
         }
         if (p.startsWith("/api/tg")) { String[] tg = TelegramApi.handle(sApp, r.method, p, r.form, r.local); json(out, Integer.parseInt(tg[0]), tg[1]); return; }   // แจ้งเตือน Telegram
         json(out, 404, "{\"error\":\"not_found\"}");
+    }
+
+    // ---------- แผนที่ตู้ชาร์จสด (EvLive) ----------
+
+    /** ผลค้นตู้ชาร์จรอบตำแหน่งรถ (JSON เดียวกับ /api/evmap) · null = ไม่รู้ตำแหน่ง */
+    private static org.json.JSONObject evQuery(double km) throws Exception {
+        android.location.Location loc = NavHelper.location(sApp);
+        if (loc == null) return null;
+        return new org.json.JSONObject(EvLive.json(sApp, loc.getLatitude(), loc.getLongitude(), km));
+    }
+
+    private static double qd(Req r, String k) {
+        try { return Double.parseDouble(String.valueOf(r.query.get(k))); } catch (Throwable t) { return Double.NaN; }
+    }
+
+    /**
+     * GET  /api/evmap?lat&lng&km        → ตู้ชาร์จรอบจุด (ไม่ใส่ lat/lng = ตำแหน่ง GPS ของรถ · km ปริยาย 25 สูงสุด 80)
+     * GET  /api/evmap/station?src=ea&id → รายละเอียดสถานี EA
+     * POST /api/evmap/nav  lat,lng      → เปิด Google Maps นำทางบนจอรถ
+     * ต่อเน็ตหลายแหล่ง/อ่าน GPS ได้นานถึง ~15 วิ → รันด้วยความสำคัญต่ำเหมือนงานกล้อง ไม่แย่ง CPU จากจอรถ
+     */
+    private static void evmap(Req r, String p, OutputStream out) throws Exception {
+        int tid = android.os.Process.myTid(), old = android.os.Process.getThreadPriority(tid);
+        try {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+            if (r.method.equals("GET") && p.equals("/api/evmap")) {
+                double lat = qd(r, "lat"), lng = qd(r, "lng"), km = qd(r, "km");
+                if (Double.isNaN(km)) km = 25;
+                km = Math.max(1, Math.min(80, km));
+                if (Double.isNaN(lat) || Double.isNaN(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+                    android.location.Location loc = NavHelper.location(sApp);
+                    if (loc == null) { json(out, 409, "{\"error\":\"no_location\"}"); return; }
+                    lat = loc.getLatitude(); lng = loc.getLongitude();
+                }
+                try { json(out, 200, EvLive.json(sApp, lat, lng, km)); }
+                catch (Throwable t) { Log.w(TAG, "evmap", t); json(out, 500, "{\"error\":\"evmap\"}"); }
+                return;
+            }
+            if (r.method.equals("GET") && p.equals("/api/evmap/station")) {
+                if (!"ea".equals(r.query.get("src"))) { json(out, 400, "{\"error\":\"src\"}"); return; }
+                try { json(out, 200, EvLive.detail(sApp, r.query.get("id"))); }
+                catch (Throwable t) {
+                    boolean bad = "bad_id".equals(t.getMessage());
+                    json(out, bad ? 400 : 500, new org.json.JSONObject().put("error", bad ? "bad_id" : "detail").toString());
+                }
+                return;
+            }
+            if (r.method.equals("GET") && p.equals("/api/evmap/list")) {   // ข้อความสั้น ๆ ให้ `ex2 chargers` (เรียงสดว่างก่อน)
+                try {
+                    double km = qd(r, "km"); if (Double.isNaN(km)) km = 25;
+                    org.json.JSONObject q = evQuery(Math.max(1, Math.min(80, km)));
+                    if (q == null) { json(out, 409, "{\"error\":\"no_location\"}"); return; }
+                    double lim = qd(r, "limit");
+                    String txt = EvPick.list(EvPick.rank(q, "1".equals(r.query.get("available")), "1".equals(r.query.get("dc")), 0), Double.isNaN(lim) ? 8 : (int) Math.max(1, Math.min(30, lim)));
+                    send(out, 200, "text/plain; charset=utf-8", txt.getBytes("UTF-8"), null);
+                } catch (Throwable t) { Log.w(TAG, "evmap list", t); json(out, 500, "{\"error\":\"evmap\"}"); }
+                return;
+            }
+            if (r.method.equals("POST") && p.equals("/api/evmap/pick")) {   // `ex2 charger-nav <id|nearest-available|nearest-dc>`
+                try {
+                    String which = String.valueOf(r.form.get("which"));
+                    if (!which.matches("nearest-available|nearest-dc|[A-Za-z0-9_-]{1,64}")) { json(out, 400, "{\"error\":\"which\"}"); return; }
+                    org.json.JSONObject q = evQuery(80);
+                    if (q == null) { json(out, 409, "{\"error\":\"no_location\"}"); return; }
+                    EvPick.Row row = EvPick.pick(q, which);
+                    if (row == null) { json(out, 404, "{\"error\":\"no_station\"}"); return; }
+                    boolean ok = NavHelper.navigate(sApp, new NavHelper.Place(row.lat, row.lng, row.name));
+                    Log.i(TAG, "นำทางไปตู้ชาร์จ " + which + " → " + row.name + " " + ok);
+                    json(out, ok ? 200 : 500, new org.json.JSONObject().put(ok ? "result" : "error", ok ? EvPick.line(row) : "maps").toString());
+                } catch (Throwable t) { Log.w(TAG, "evmap pick", t); json(out, 500, "{\"error\":\"evmap\"}"); }
+                return;
+            }
+            if (r.method.equals("POST") && p.equals("/api/evmap/nav")) {
+                double lat, lng;
+                try { lat = Double.parseDouble(r.form.get("lat")); lng = Double.parseDouble(r.form.get("lng")); }
+                catch (Throwable t) { json(out, 400, "{\"error\":\"lat_lng\"}"); return; }
+                if (Double.isNaN(lat) || Double.isNaN(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) { json(out, 400, "{\"error\":\"lat_lng\"}"); return; }
+                boolean ok = NavHelper.navigate(sApp, new NavHelper.Place(lat, lng, "charger"));
+                Log.i(TAG, "นำทางไปตู้ชาร์จจากเว็บ " + lat + "," + lng + " → " + ok);
+                json(out, ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"error\":\"maps\"}");
+                return;
+            }
+            json(out, 404, "{\"error\":\"not_found\"}");
+        } finally {
+            try { android.os.Process.setThreadPriority(old); } catch (Throwable ignored) {}   // thread ใน pool ใช้ซ้ำ
+        }
     }
 
     private static String claudeInfo() {
@@ -950,6 +1039,73 @@ final class WebDash {
             if (f != null && f.getName().endsWith("_lock.mp4")) { json(out, 409, "{\"error\":\"locked\"}"); return; }   // ปลดล็อกก่อน
             boolean ok = f != null && f.delete();
             json(out, ok ? 200 : 404, CarCam.clips().toString());
+            return;
+        }
+        json(out, 404, "{\"error\":\"not_found\"}");
+    }
+
+    // ---------- ภาพ AI สด: แอป perception (กล้องหน้า → YOLO → กล่อง+ระยะ) เสิร์ฟที่ 127.0.0.1:47811 · ที่นี่แค่ proxy ให้มือถือ/Tailscale ----------
+
+    private static final java.util.concurrent.atomic.AtomicInteger sAiGen = new java.util.concurrent.atomic.AtomicInteger();
+
+    private static void ai(Req r, String p, OutputStream out) throws Exception {
+        int tid = android.os.Process.myTid(), old = android.os.Process.getThreadPriority(tid);
+        try {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+            sCors.set(Boolean.TRUE);
+            aiRoute(r, p, out);
+        } finally {
+            sCors.remove();
+            try { android.os.Process.setThreadPriority(old); } catch (Throwable ignored) {}
+        }
+    }
+
+    private static void aiRoute(Req r, String p, OutputStream out) throws Exception {
+        boolean get = r.method.equals("GET");
+        if (get && p.equals("/api/ai/status")) {
+            org.json.JSONObject o = new org.json.JSONObject().put("tap", LiveTap.status());
+            String s = LiveTap.perceptionGet("/status", 2000);
+            org.json.JSONObject ai = null;
+            try { ai = s == null ? null : new org.json.JSONObject(s); } catch (Throwable ignored) {}
+            o.put("ai", ai == null ? org.json.JSONObject.NULL : ai);
+            if (ai == null) o.put("error", "perception_down");
+            json(out, 200, o.toString());
+            return;
+        }
+        if (get && p.equals("/api/ai/live.mjpg")) {
+            if (r.sock == null) { json(out, 400, "{\"error\":\"need_http\"}"); return; }
+            int gen = sAiGen.incrementAndGet();
+            try { r.sock.setSendBufferSize(64 * 1024); r.sock.setTcpNoDelay(true); } catch (Throwable ignored) {}
+            int fps = Math.max(1, Math.min(5, qi(r, "fps", 4))), q = Math.max(30, Math.min(90, qi(r, "q", 70)));
+            int sec = Math.max(5, Math.min(600, qi(r, "sec", 300)));
+            if (r.remote) { fps = Math.min(fps, 3); q = Math.min(q, 60); }   // Tailscale: เหลือแบนด์วิดท์ให้คำสั่งอื่น
+            Socket up = new Socket();
+            try {
+                up.connect(new java.net.InetSocketAddress("127.0.0.1", 47811), 2000);
+                up.setSoTimeout(6000);   // perception ส่งภาพซ้ำทุก ≤ 1 วิแม้หยุดชั่วคราว → เงียบ 6 วิ = ตาย
+                up.getOutputStream().write(("GET /live.mjpg?fps=" + fps + "&q=" + q + "&sec=" + sec + " HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n").getBytes("UTF-8"));
+                InputStream in = new java.io.BufferedInputStream(up.getInputStream(), 16 * 1024);
+                ByteArrayOutputStream hb = new ByteArrayOutputStream();
+                int c, st = 0;
+                while (st < 4 && hb.size() < 4096 && (c = in.read()) != -1) {
+                    hb.write(c);
+                    st = (c == '\r' && (st == 0 || st == 2)) ? st + 1 : (c == '\n' && (st == 1 || st == 3)) ? st + 1 : 0;
+                }
+                String head = hb.toString("UTF-8"), type = null;
+                String[] hl = head.split("\r\n");
+                for (String ln : hl) if (ln.toLowerCase(Locale.US).startsWith("content-type:")) type = ln.substring(13).trim();
+                if (st < 4 || !hl[0].startsWith("HTTP/1.") || !hl[0].contains(" 200") || type == null || !type.startsWith("multipart/")) {
+                    json(out, 503, "{\"error\":\"perception_down\"}");
+                    return;
+                }
+                out.write(("HTTP/1.1 200 OK\r\nContent-Type: " + type + "\r\nAccess-Control-Allow-Origin: *"
+                        + "\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n").getBytes("UTF-8"));
+                long end = System.currentTimeMillis() + sec * 1000L;
+                byte[] buf = new byte[16 * 1024];
+                for (int n; System.currentTimeMillis() < end && sAiGen.get() == gen && (n = in.read(buf)) > 0; ) { out.write(buf, 0, n); out.flush(); }
+            } catch (java.io.IOException e) {
+                if (!up.isConnected()) json(out, 503, "{\"error\":\"perception_down\"}");
+            } finally { closeQuiet(up); }
             return;
         }
         json(out, 404, "{\"error\":\"not_found\"}");

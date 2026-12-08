@@ -37,8 +37,9 @@ py "$REPO/tools/gen_webpage.py" "$D/web/dash.html" "$W/gen/WebDashPage.java"   #
 cat "$W/compile.log" 2>/dev/null || true
 
 echo ">>> [2/3] D8 -> classes.dex (min-api 26)"
-"$JAVA" -cp "$R8" com.android.tools.r8.D8 --release --min-api 26 --lib "$AJ" \
-  --output "$W" $(find "$W/build" -name '*.class') 2> "$W/d8.log" || { echo "!!! D8 ล้มเหลว:"; cat "$W/d8.log"; exit 1; }
+# path สัมพัทธ์จากโฟลเดอร์ build — path เต็มของ 300+ ไฟล์ยาวเกินขีดจำกัดบรรทัดคำสั่ง Windows
+( cd "$W/build" && "$JAVA" -cp "$R8" com.android.tools.r8.D8 --release --min-api 26 --lib "$AJ" \
+  --output "$W" $(find . -name '*.class') ) 2> "$W/d8.log" || { echo "!!! D8 ล้มเหลว:"; cat "$W/d8.log"; exit 1; }
 
 echo ">>> [3/3] ติดตั้งเป็น prebuilt"
 mkdir -p "$D/prebuilt"

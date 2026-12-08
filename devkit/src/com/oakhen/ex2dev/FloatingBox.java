@@ -129,7 +129,16 @@ public class FloatingBox {
                 WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
                 overlayType(), WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.START;
-        lp.x = 0; lp.y = dp(ctx, 120);
+        // เริ่มที่ขอบขวา (ผู้ใช้ขอ 8 ธ.ค.) · y 360 = ใต้ปุ่มของ Google Maps มุมขวาบน · ลากย้ายได้เหมือนเดิม
+        lp.x = 0; lp.y = dp(ctx, 360);
+        box.post(new Runnable() { public void run() {
+            try {
+                android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
+                wm.getDefaultDisplay().getRealMetrics(dm);
+                lp.x = dm.widthPixels - box.getWidth();
+                wm.updateViewLayout(box, lp);
+            } catch (Throwable ignored) {}
+        } });
 
         box.setOnTouchListener(new View.OnTouchListener() {
             float dx, dy; int sx, sy; boolean moved;
@@ -249,6 +258,14 @@ public class FloatingBox {
                 overlayType(), WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.START;
         lp.x = boxLp.x; lp.y = boxLp.y + dp(ctx, 56);
+        try {   // ปุ่ม ☰ อยู่ครึ่งขวา → ชิดขอบขวาแทน (ไม่ล้นจอ) · ล้นล่าง (เหนือแถบเมนูรถ 112px) → ยกขึ้น
+            android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
+            wm.getDefaultDisplay().getRealMetrics(dm);
+            if (boxLp.x > dm.widthPixels / 2) { lp.gravity = Gravity.TOP | Gravity.END; lp.x = 0; }
+            panel.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+            int maxY = dm.heightPixels - dp(ctx, 112) - panel.getMeasuredHeight();
+            if (lp.y > maxY) lp.y = Math.max(0, maxY);
+        } catch (Throwable ignored) {}
         wm.addView(panel, lp);
         sPanel = panel;
     }
