@@ -1,0 +1,17 @@
+# build outputs
+.gradle/
+build/
+app/build/
+*.apk
+*.aab
+captures/
+.cxx/
+# local config / secrets
+local.properties
+secrets.properties
+*.jks
+*.keystore
+keystore.properties
+# IDE
+.idea/
+*.iml

@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OAKHEN Nav</string>
+
+    <string name="search_hint">ค้นหาปลายทาง (ไทย / English)</string>
+    <string name="search_btn">ค้นหา</string>
+    <string name="recent_title">ปลายทางล่าสุด</string>
+    <string name="recent_empty">ยังไม่มีปลายทางล่าสุด พิมพ์ชื่อสถานที่แล้วกด “ค้นหา”</string>
+    <string name="results_title">ผลการค้นหา</string>
+    <string name="searching">กำลังค้นหา…</string>
+    <string name="no_results">ไม่พบสถานที่ ลองพิมพ์ชื่อให้ชัดขึ้น</string>
+    <string name="search_error">ค้นหาไม่ได้: %1$s</string>
+    <string name="fake_cars">รถจำลองรอบข้าง (debug)</string>
+    <string name="simulate">จำลองการขับ</string>
+
+    <string name="btn_stop">หยุดนำทาง</string>
+    <string name="btn_mute">ปิดเสียง</string>
+    <string name="btn_unmute">เปิดเสียง</string>
+    <string name="btn_recenter">กลับตำแหน่งรถ</string>
+    <string name="btn_overview">ดูภาพรวมเส้นทาง</string>
+    <string name="btn_simulate_on">หยุดจำลอง</string>
+    <string name="btn_simulate_off">จำลองขับ</string>
+
+    <string name="routing">กำลังคำนวณเส้นทางไป %1$s …</string>
+    <string name="rerouting">ออกนอกเส้นทาง กำลังคำนวณเส้นทางใหม่…</string>
+    <string name="reroute_failed">คำนวณเส้นทางใหม่ไม่ได้ (%1$s) จะลองอีกครั้งอัตโนมัติ</string>
+    <string name="route_failed">คำนวณเส้นทางไม่ได้: %1$s</string>
+    <string name="retry">ลองอีกครั้ง</string>
+    <string name="waiting_gps">รอสัญญาณ GPS… จะเริ่มนำทางให้อัตโนมัติเมื่อได้ตำแหน่ง</string>
+    <string name="arrived_title">ถึงแล้ว</string>
+    <string name="arrived_done">เสร็จสิ้น</string>
+    <string name="destination_fallback">ปลายทาง</string>
+    <string name="query_not_found">ไม่พบสถานที่: %1$s</string>
+    <string name="err_permission">ต้องอนุญาตตำแหน่ง (Location) เพื่อนำทาง</string>
+    <string name="err_permission_btn">อนุญาตตำแหน่ง</string>
+    <string name="err_permission_settings">เปิดการตั้งค่า</string>
+    <string name="err_gps_off">ยังไม่ได้เปิดบริการตำแหน่ง (GPS) ของเครื่อง</string>
+    <string name="tts_missing">ไม่พบเสียงพูดภาษาไทยในเครื่อง ใช้เสียงอังกฤษแทน (ติดตั้งข้อมูลเสียงไทยใน Text-to-speech ของเครื่อง)</string>
+    <string name="tts_none">ไม่มีเสียงพูด (TTS) ในเครื่องนี้ จะแสดงเฉพาะข้อความ</string>
+    <string name="attribution">© OpenStreetMap contributors · OpenFreeMap · MapLibre</string>
+    <string name="err_gles">จอ/GPU เครื่องนี้รองรับ OpenGL ES 2.0 เท่านั้น แผนที่ต้องใช้ OpenGL ES 3.0 ขึ้นไป จึงแสดงแผนที่ไม่ได้ (ค้นหาสถานที่ยังใช้ได้)</string>
+    <string name="err_map_load">โหลดแผนที่ไม่ได้ (ตรวจอินเทอร์เน็ต): %1$s</string>
+    <string name="terms_company">OAKHEN</string>
+    <string name="terms_title">ข้อกำหนดการนำทาง</string>
+    <string name="err_terms">ต้องยอมรับข้อกำหนดการนำทางของ Google ก่อนจึงจะใช้งานนำทางได้</string>
+    <string name="err_terms_btn">ดูข้อกำหนดอีกครั้ง</string>
+    <string name="err_no_key">ยังไม่ได้ตั้งค่า Google Maps API key (ใส่ MAPS_API_KEY ใน navapp/local.properties แล้ว build ใหม่) — ค้นหาสถานที่ได้ แต่ยังนำทางไม่ได้</string>
+    <string name="err_not_authorized">API key ใช้กับ Navigation SDK ไม่ได้ (ตรวจว่าเปิดใช้ Navigation SDK, ผูกบัญชีเรียกเก็บเงิน, ชื่อแพ็กเกจ com.oakhen.nav และ SHA-1 ตรงกับที่จำกัดไว้)</string>
+    <string name="err_nav_timeout">ระบบนำทาง Google ยังไม่พร้อมหลังรอ 20 วินาที — มักเกิดจาก API key ถูกปฏิเสธ (ตรวจว่าเปิด Navigation SDK + Maps SDK for Android, ผูกบัญชีเรียกเก็บเงิน, และข้อจำกัดของ key ตรงกับ com.oakhen.nav + SHA-1) หรืออินเทอร์เน็ตมีปัญหา</string>
+    <string name="err_network">เชื่อมต่อเซิร์ฟเวอร์ Google ไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่</string>
+    <string name="err_init">เริ่มระบบนำทางไม่สำเร็จ (รหัส %1$d)</string>
+    <string name="err_init_exception">เริ่มระบบนำทางไม่สำเร็จ: %1$s</string>
+    <string name="route_no_route">ไม่พบเส้นทางไปปลายทางนี้</string>
+    <string name="route_network">คำนวณเส้นทางไม่ได้: เครือข่ายขัดข้อง</string>
+    <string name="route_location_disabled">ยังไม่ได้เปิด GPS / บริการตำแหน่งของเครื่อง</string>
+    <string name="route_location_unknown">ยังหาตำแหน่งปัจจุบันไม่ได้ รอสัญญาณ GPS สักครู่แล้วลองใหม่</string>
+    <string name="route_key">API key ไม่ได้รับอนุญาตให้คำนวณเส้นทาง</string>
+    <string name="route_other">คำนวณเส้นทางไม่สำเร็จ (%1$s)</string>
+    <string name="not_ready">ระบบนำทางยังไม่พร้อม กำลังเตรียมอยู่ — จะเริ่มนำทางให้อัตโนมัติ</string>
+    <string name="unit_kmh">กม./ชม.</string>
+    <string name="unit_km">กม.</string>
+    <string name="unit_min">นาที</string>
+    <string name="eta_prefix">ถึง</string>
+</resources>

@@ -1,0 +1,116 @@
+import java.util.Properties
+
+plugins {
+    id 'com.android.application'
+}
+
+// ---- API key (google flavor only): navapp/local.properties -> MAPS_API_KEY. Never printed/hardcoded. ----
+def localProps = new Properties()
+def localFile = rootProject.file('local.properties')
+if (localFile.exists()) localFile.withInputStream { localProps.load(it) }
+def mapsKey = (localProps.getProperty('MAPS_API_KEY') ?: (project.findProperty('MAPS_API_KEY') ?: '')).toString().trim()
+def hasMapsKey = !mapsKey.isEmpty()
+
+// ---- Signing: ../_signing-kit/nav/keystore.properties (outside navapp, never copied here) ----
+def ksPropsFile = rootProject.file('../_signing-kit/nav/keystore.properties')
+def ksProps = new Properties()
+def hasSigning = ksPropsFile.exists()
+if (hasSigning) ksPropsFile.withInputStream { ksProps.load(it) }
+
+android {
+    namespace = 'com.oakhen.nav'
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = 'com.oakhen.nav'
+        minSdk = 28
+        targetSdk = 36
+        versionCode = 2
+        versionName = '2.0'
+    }
+
+    androidResources {
+        localeFilters += ['th', 'en']
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    flavorDimensions = ['product']
+    productFlavors {
+        // Free stack: MapLibre + OpenFreeMap + OSRM. No key.
+        osm {
+            dimension = 'product'
+            buildConfigField 'boolean', 'HAS_MAPS_KEY', 'true'
+        }
+        // Google Navigation SDK. Same package: only one of the two is installed at a time.
+        google {
+            dimension = 'product'
+            manifestPlaceholders = [MAPS_API_KEY: hasMapsKey ? mapsKey : 'MISSING_API_KEY']
+            buildConfigField 'boolean', 'HAS_MAPS_KEY', hasMapsKey.toString()
+        }
+    }
+
+    signingConfigs {
+        if (hasSigning) {
+            nav {
+                def sf = new File(ksProps.getProperty('storeFile'))
+                storeFile = sf.isAbsolute() ? sf : new File(ksPropsFile.parentFile, sf.path)
+                storePassword = ksProps.getProperty('storePassword')
+                keyAlias = ksProps.getProperty('keyAlias')
+                keyPassword = ksProps.getProperty('keyPassword')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            // Off on purpose: Nav SDK 8.1.0 has an R8 bug (keep rules in proguard-rules.pro) and the app is small.
+            minifyEnabled = false
+            if (hasSigning) signingConfig = signingConfigs.nav
+            // osm release: ARM only (head unit); the google flavor ships Google's own ABI set.
+        }
+    }
+
+    compileOptions {
+        coreLibraryDesugaringEnabled = true
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+// The google flavor (debug AND release) is signed with the nav keystore so the Cloud key restriction
+// (package + SHA-1) matches. osm debug keeps the default debug key.
+if (hasSigning) {
+    androidComponents {
+        onVariants(selector().withFlavor('product', 'google')) { variant ->
+            variant.signingConfig.setConfig(android.signingConfigs.nav)
+        }
+    }
+}
+
+// Release APKs target an ARM head unit: drop x86 native libs to keep the size down.
+androidComponents {
+    onVariants(selector().withBuildType('release')) { variant ->
+        variant.packaging.jniLibs.excludes.addAll(['**/x86/**', '**/x86_64/**'])
+    }
+}
+
+// Required by the Navigation SDK: it bundles Maps, so no other copy of play-services-maps.
+configurations.configureEach {
+    exclude group: 'com.google.android.gms', module: 'play-services-maps'
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.7.1'
+    implementation 'com.google.android.material:material:1.13.0'
+    // Navigation SDK 8.x requires Gradle 9.1.0 + AGP 9.0.1 + desugar_jdk_libs_nio 2.1.5 (official table).
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs_nio:2.1.5'
+
+    osmImplementation 'org.maplibre.gl:android-sdk-opengl:13.8.0'
+    googleImplementation 'com.google.android.libraries.navigation:navigation:8.1.0'
+
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}

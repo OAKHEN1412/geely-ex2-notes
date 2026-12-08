@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark only: a head unit is used day and night, the SDK map switches day/night by itself. -->
+    <style name="Theme.OakhenNav" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/accent</item>
+        <item name="colorOnPrimary">#FF00212E</item>
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@color/bg</item>
+    </style>
+
+    <style name="NavButton" parent="Widget.Material3.Button">
+        <item name="android:minHeight">76dp</item>
+        <item name="android:textSize">18sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="cornerRadius">18dp</item>
+        <item name="backgroundTint">@color/panel</item>
+        <item name="android:textColor">@color/text</item>
+    </style>
+</resources>
