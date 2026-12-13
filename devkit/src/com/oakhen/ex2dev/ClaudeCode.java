@@ -48,6 +48,7 @@ final class ClaudeCode {
                 + "cat > $PREFIX/bin/ex2 <<'EX2EOF'\n" + ClaudeCodeText.EX2 + "EX2EOF\n"
                 + "chmod 755 $PREFIX/bin/ex2\n"
                 + "cat > ~/ex2/CLAUDE.md <<'MDEOF'\n" + ClaudeCodeText.CLAUDE_MD + "MDEOF\n"
+                + "touch ~/ex2/memory.md ~/ex2/recent.md\n"   // ความจำ (CLAUDE.md @import) — ไม่ทับของเดิม
                 // auto mode เป็นค่าเริ่มต้นตอนเปิด claude เอง + อนุญาต ex2 ไม่ต้องถาม (รวมกับ settings เดิมถ้ามี)
                 + "node -e '\n"
                 + "const fs=require(\"fs\"),f=process.env.HOME+\"/.claude/settings.json\";\n"
@@ -138,7 +139,7 @@ final class ClaudeCode {
         return b.toString();
     }
 
-    static final class Res { String text, error; double cost; long totalMs, claudeMs, apiMs; int turns; }
+    static final class Res { String text, error, sessionId; boolean ask; double cost; long totalMs, claudeMs, apiMs; int turns; }
 
     /** เวลา (วิ) ที่ Claude Code ถูกตัดทิ้งเองใน Termux ตอนสั่งผ่านเสียง — สั้นกว่าเวลารอฝั่งแอปนิดหน่อย กัน process ค้างกินแบต */
     static final int VOICE_TIMEOUT_S = 24;
@@ -148,19 +149,25 @@ final class ClaudeCode {
     static final String VOICE_ENV = "MAX_THINKING_TOKENS=0 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 ";
 
     /** คำสั่ง shell ที่รันใน Termux (ข้อความผู้ใช้เข้าทาง stdin) — แยกออกมาให้ทดสอบ/อ่านง่าย */
-    static String command(boolean voice) {
+    static String command(boolean voice) { return command(voice, null); }
+
+    /** resumeId = session id ของ Claude Code (รอบก่อนในบทสนทนาเสียง) → --resume · ไม่ผ่าน VoiceChat.validSessionId = ไม่ใส่ */
+    static String command(boolean voice, String resumeId) {
         // ผ่านเสียง: dontAsk + อนุญาตแค่ ex2 และค้นเว็บ (ไม่มีใครกดอนุญาตระหว่างขับ) · auto mode ใช้ตอนผู้ใช้เปิด claude ใน Termux เอง
         // ccms = เวลา claude จริง (วัดในเครื่อง) พิมพ์ลง stderr เพื่อแยกจากเวลา Termux/RUN_COMMAND ที่ใช้ไปเปล่า ๆ
         String claude = "claude -p --output-format json --permission-mode dontAsk --max-turns 8 --model haiku"
+                + (voice && VoiceChat.validSessionId(resumeId) ? " --resume " + resumeId : "")
                 + (voice ? " --append-system-prompt " + shellQuote(VOICE_PROMPT) + " --allowedTools '" + VOICE_TOOLS + "'" : "");
         return "cd ~/ex2 && S=$(date +%s%N); " + (voice ? VOICE_ENV + "timeout -k 2 " + VOICE_TIMEOUT_S + " " : "") + claude
                 + "; R=$?; echo \"ccms=$(( ($(date +%s%N)-S)/1000000 ))\" >&2; exit $R";
     }
 
     /** claude -p (ข้อความทาง stdin) ใน ~/ex2 · voice=true: ใส่ prompt เสียง + อนุญาต ex2/ค้นเว็บ · log EX2CC มีเวลาแยกส่วน */
-    static Res prompt(Context app, String text, boolean voice, long timeoutMs) {
+    static Res prompt(Context app, String text, boolean voice, long timeoutMs) { return prompt(app, text, voice, timeoutMs, null); }
+
+    static Res prompt(Context app, String text, boolean voice, long timeoutMs, String resumeId) {
         long t0 = SystemClock.elapsedRealtime();
-        TermuxRun.Result r = TermuxRun.run(app, command(voice), text, timeoutMs);
+        TermuxRun.Result r = TermuxRun.run(app, command(voice, resumeId), text, timeoutMs);
         long t1 = SystemClock.elapsedRealtime();
         Res res = new Res();
         res.totalMs = t1 - t0;
@@ -171,6 +178,8 @@ final class ClaudeCode {
             String out = r.out.trim();
             JSONObject j = new JSONObject(out.substring(out.indexOf('{')));
             res.text = j.optString("result", "").trim();
+            res.sessionId = j.optString("session_id", null);
+            if (voice) { VoiceChat.Reply rp = VoiceChat.parseReply(res.text); res.text = rp.text; res.ask = rp.ask; }   // ตัด [[ASK]] ออกเสมอ (ทุกทางที่เรียกด้วยเสียง)
             res.cost = j.optDouble("total_cost_usd", 0);
             res.apiMs = j.optLong("duration_api_ms", -1);
             res.turns = j.optInt("num_turns", 0);
@@ -217,7 +226,70 @@ final class ClaudeCode {
 
     /** เสียง → Claude Code (บนเธรดผู้เรียก — ห้ามเรียกบน main) · timeoutMs = เวลารอฝั่งแอป */
     static Res askSync(Context app, String said, long timeoutMs) {
-        return prompt(app.getApplicationContext(), said, true, timeoutMs);
+        Res r = prompt(app.getApplicationContext(), said, true, timeoutMs);
+        logTurn(app, said, r);
+        return r;
+    }
+
+    /**
+     * เสียง → Claude Code แบบมีบริบท (คุยต่อ): มี session เดิม → --resume · ล้ม → ลองใหม่โดยแนบประวัติ 4 รอบล่าสุดใน prompt
+     * chat = null → เหมือน askSync ธรรมดา · ผู้เรียกบันทึกรอบลง chat เอง (chat.add) หลังได้คำตอบ
+     */
+    static Res askSync(Context app, String said, long timeoutMs, VoiceChat.Session chat) {
+        Context a = app.getApplicationContext();
+        long now = System.currentTimeMillis();
+        String sid = chat == null ? null : chat.resumeId(now);
+        Res r = prompt(a, said, true, timeoutMs, sid);
+        if (r.error != null && chat != null && !chat.recent(now).isEmpty()) {
+            Log.w(TAG, "resume ล้ม (" + r.error + ") → แนบประวัติแทน");
+            r = prompt(a, VoiceChat.buildPrompt(chat, said, now), true, timeoutMs, null);
+        }
+        logTurn(a, said, r);
+        return r;
+    }
+
+    // ---------- ความจำ: ~/ex2/recent.md (บทสนทนาล่าสุด, แอปเขียนเอง) + ~/ex2/memory.md (Claude จดเอง) ----------
+    static final int RECENT_LINES = 30;
+    private static final ExecutorService MEM = Executors.newSingleThreadExecutor();
+
+    /** บรรทัดบันทึก 1 รอบ (บรรทัดเดียว ตัดยาว) — แยกไว้ทดสอบ */
+    static String recentLine(String said, String reply, long now) {
+        String t = new java.text.SimpleDateFormat("d/M HH:mm", java.util.Locale.US).format(new java.util.Date(now));
+        return "- " + t + " ผู้ใช้: " + oneLine(said, 200) + " → คุณ: " + oneLine(reply, 300);
+    }
+
+    private static String oneLine(String s, int n) {
+        String t = s == null ? "" : s.replaceAll("[\\r\\n]+", " ").trim();
+        return t.length() <= n ? t : t.substring(0, n) + "…";
+    }
+
+    /** ต่อท้าย recent.md (เก็บ RECENT_LINES บรรทัดล่าสุด) นอกเส้นทางตอบ — ข้อความเข้าทาง stdin ไม่ผ่าน shell */
+    static void logTurn(Context app, final String said, final Res r) {
+        if (r == null || r.error != null || said == null || said.trim().isEmpty()) return;
+        final Context a = app.getApplicationContext();
+        final String line = recentLine(said, r.text, System.currentTimeMillis());
+        MEM.execute(new Runnable() { public void run() {
+            TermuxRun.Result x = TermuxRun.run(a, "f=~/ex2/recent.md; { cat; echo; } | grep -v '^[[:space:]]*$' >> $f; tail -n " + RECENT_LINES + " $f > $f.t && cat $f.t > $f; rm -f $f.t", line, 15000);
+            if (!x.ok()) Log.w(TAG, "recent.md: " + x);
+        } });
+    }
+
+    /** ล้างความจำทั้งสองไฟล์ · null = สำเร็จ */
+    static String clearMemory(Context app) {
+        TermuxRun.Result r = TermuxRun.run(app, ": > ~/ex2/memory.md; : > ~/ex2/recent.md; echo ok", null, 15000);
+        return r.ok() ? null : r.toString();
+    }
+
+    /** จำนวนเรื่องที่จำ (บรรทัดที่ขึ้นต้น -) · -1 = อ่านไม่ได้ */
+    static int memoryCount(Context app) {
+        TermuxRun.Result r = TermuxRun.run(app, "grep -c '^-' ~/ex2/memory.md 2>/dev/null || echo 0", null, 15000);
+        try { return r.ok() ? Integer.parseInt(r.out.trim().split("\\s+")[0]) : -1; } catch (Throwable t) { return -1; }
+    }
+
+    /** เนื้อหา memory.md (ไว้แสดงในหน้า OAKHEN) */
+    static String memoryText(Context app) {
+        TermuxRun.Result r = TermuxRun.run(app, "cat ~/ex2/memory.md 2>/dev/null", null, 15000);
+        return r.ok() ? r.out.trim() : null;
     }
 
     private static String shellQuote(String s) { return "'" + s.replace("'", "'\\''") + "'"; }
@@ -227,7 +299,8 @@ final class ClaudeCode {
         final Context app = ctx.getApplicationContext();
         POOL.execute(new Runnable() {
             public void run() {
-                Res r = prompt(app, said, true, 120000);   // (ทางเดิม: ปุ่มอื่นที่ยังเรียก ask() ตรง ๆ)
+                Res r = prompt(app, said, true, 120000);
+                logTurn(app, said, r);   // (ทางเดิม: ปุ่มอื่นที่ยังเรียก ask() ตรง ๆ)
                 String out = r.error != null ? "⚠️ " + r.error : r.text.isEmpty() ? "✓" : r.text;
                 VoiceCmd.show(app, out, Math.max(4000, Math.min(12000, out.length() * 120L)));
             }

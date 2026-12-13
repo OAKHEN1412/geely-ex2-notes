@@ -6,6 +6,7 @@ import android.media.AudioManager;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.telephony.PhoneStateListener;
 import android.telephony.TelephonyManager;
 import android.util.Log;
@@ -33,11 +34,21 @@ final class LiveIsland {
         final String cap;          // ข้อความบนแคปซูล (สั้น)
         final String l1, l2, l3;   // แผงขยาย: บรรทัดใหญ่/รอง/เสริม
         final boolean playing;
+        // แท็บแนวตั้งตอนหด: ข้อความสั้น (เช่น "300ม") + ความคืบหน้า 0..1 (-1 = ไม่มีแถบ) · id/distM ไว้ตัดสินเหตุการณ์ (IslandMode)
+        final String tab, id;
+        final float prog;
+        final int distM;
+        final boolean expanded;   // true = แคปซูลแนวนอนเต็ม · false = แท็บแนวตั้งบาง
         final String key;
         Snap(int kind, String cap, String l1, String l2, String l3, boolean playing) {
-            this.kind = kind; this.cap = cap; this.l1 = l1; this.l2 = l2; this.l3 = l3; this.playing = playing;
-            key = kind + "|" + cap + "|" + l1 + "|" + l2 + "|" + l3 + "|" + playing;
+            this(kind, cap, l1, l2, l3, playing, "", "", -1f, -1, false);
         }
+        Snap(int kind, String cap, String l1, String l2, String l3, boolean playing, String tab, String id, float prog, int distM, boolean expanded) {
+            this.kind = kind; this.cap = cap; this.l1 = l1; this.l2 = l2; this.l3 = l3; this.playing = playing;
+            this.tab = tab; this.id = id; this.prog = prog; this.distM = distM; this.expanded = expanded;
+            key = kind + "|" + cap + "|" + l1 + "|" + l2 + "|" + l3 + "|" + playing + "|" + tab + "|" + prog + "|" + expanded;
+        }
+        Snap withExpanded(boolean e) { return e == expanded ? this : new Snap(kind, cap, l1, l2, l3, playing, tab, id, prog, distM, e); }
     }
     static final Snap EMPTY = new Snap(NONE, "", "", "", "", false);
 
@@ -58,6 +69,7 @@ final class LiveIsland {
     private static PhoneStateListener sPhoneL;
 
     // cache ตาม version
+    private static final IslandMode sMode = new IslandMode();   // หด/ขยาย: ตัดสินบนเธรด island เท่านั้น (synchronized(sMode) ตอนแตะจาก main)
     private static int navVer = -1, musVer = -1;
     private static String navTop;
     private static Snap navSnap, musSnap;
@@ -77,6 +89,7 @@ final class LiveIsland {
         sTick = new Runnable() { public void run() { tick(); } };
         sRunning = true; sPaused = false; sLast = EMPTY; sTickN = 0;
         navVer = -1; musVer = -1; navSnap = null; musSnap = null; musPlayingAt = 0; sCall = TelephonyManager.CALL_STATE_IDLE;
+        synchronized (sMode) { sMode.update(0, IslandMode.KIND_NONE, "", false, -1, true); }
         sH.post(new Runnable() { public void run() { registerPhone(); } });
         sH.post(sTick);
     }
@@ -112,7 +125,7 @@ final class LiveIsland {
         final Handler h; final Runnable self;
         synchronized (LiveIsland.class) { if (!sRunning || sPaused) return; h = sH; self = sTick; }
         try {
-            Snap s = compute();
+            Snap s = decorate(compute());
             boolean changed;
             final Listener l;
             synchronized (LiveIsland.class) {
@@ -134,12 +147,38 @@ final class LiveIsland {
         }
     }
 
+    /** ใส่สถานะ หด/ขยาย (IslandMode) · เกียร์ R = ไม่ขยายเพราะเหตุการณ์ (ไม่เพิ่มสิ่งบังกล้องถอย; อ่านเกียร์ไม่ได้ = ขยายได้ เพราะแคปซูลเดิมโชว์ตลอดอยู่แล้ว) */
+    private static Snap decorate(Snap b) {
+        boolean allow = true;
+        if (b.kind != NONE) { try { allow = !ReverseWatch.isReverse(ReverseWatch.readGear(sApp)); } catch (Throwable ignored) {} }
+        boolean e;
+        synchronized (sMode) {
+            sMode.update(SystemClock.elapsedRealtime(), b.kind, b.id, b.playing, b.distM, allow);
+            e = sMode.expanded();
+        }
+        return b.withExpanded(e);
+    }
+
+    /** แตะแท็บแนวตั้ง = ขยายชั่วคราว (เรียกจาก main · งานจริงทำบนเธรด island แล้วส่ง Snap ใหม่ทันที) */
+    static void tapExpand() {
+        final Handler h; final Runnable tk;
+        synchronized (LiveIsland.class) { if (!sRunning) return; h = sH; tk = sTick; }
+        if (h == null) return;
+        h.post(new Runnable() { public void run() {
+            boolean rev = false;
+            try { rev = ReverseWatch.isReverse(ReverseWatch.readGear(sApp)); } catch (Throwable ignored) {}
+            if (rev) return;
+            synchronized (sMode) { sMode.expandForTap(SystemClock.elapsedRealtime()); }
+            tick();
+        } });
+    }
+
     // ---------------- คำนวณ ----------------
     private static Snap compute() {
         Context app = sApp;
         int call = callState(app);
-        if (call == TelephonyManager.CALL_STATE_RINGING) return new Snap(CALL, "สายเข้า", "สายเข้า", "โทรศัพท์", "", false);
-        if (call == TelephonyManager.CALL_STATE_OFFHOOK) return new Snap(CALL, "กำลังคุย", "กำลังคุย", "โทรศัพท์", "", false);
+        if (call == TelephonyManager.CALL_STATE_RINGING) return new Snap(CALL, "สายเข้า", "สายเข้า", "โทรศัพท์", "", false, "สายเข้า", "", -1f, -1, false);
+        if (call == TelephonyManager.CALL_STATE_OFFHOOK) return new Snap(CALL, "กำลังคุย", "กำลังคุย", "โทรศัพท์", "", false, "สาย", "", -1f, -1, false);
 
         // ทางเลี้ยว: ซ่อนเมื่ออยู่ใน Maps (Maps โชว์เองอยู่แล้ว) · ไม่รู้แอปหน้าสุด = โชว์
         NavFeed.Nav n = NavFeed.nav();
@@ -154,7 +193,8 @@ final class LiveIsland {
                     String cap = n.distance.length() > 0 ? n.distance + "  " + ins : ins;
                     String l2 = n.distance.length() > 0 ? n.distance : "";
                     String l3 = join(n.eta.length() > 0 ? "ถึง " + n.eta : "", n.remaining, n.remainDist);
-                    navSnap = new Snap(NAV, cap, ins, l2, l3, false);
+                    int dm = IslandMode.parseMeters(n.distance);
+                    navSnap = new Snap(NAV, cap, ins, l2, l3, false, IslandMode.shortDist(dm), ins, dm >= 0 ? IslandMode.turnProgress(dm) : -1f, dm, false);
                 }
                 return navSnap;
             }
@@ -171,10 +211,11 @@ final class LiveIsland {
         if (m.hasSession && m.playing) musPlayingAt = now;
         if (m.hasSession && (m.playing || now - musPlayingAt < PAUSE_HOLD_MS) && musPlayingAt > 0) {
             int v = MediaFeed.version();
-            if (musSnap == null || v != musVer || musSnap.playing != m.playing) {
+            float pr = IslandMode.quantize(m.positionMs(), m.durationMs);
+            if (musSnap == null || v != musVer || musSnap.playing != m.playing || musSnap.prog != pr) {
                 musVer = v;
                 String t = m.title.length() > 0 ? m.title : "เพลง";
-                musSnap = new Snap(MUSIC, t, t, m.artist, "", m.playing);
+                musSnap = new Snap(MUSIC, t, t, m.artist, "", m.playing, "", t, pr, -1, false);
             }
             return musSnap;
         }
@@ -205,7 +246,8 @@ final class LiveIsland {
             eta = ChargeMath.formatEta(ChargeMath.etaMinutes(soc, target, kw, cap));
         }
         String cap = skw + " kW  " + ssoc + "%  " + eta;
-        return new Snap(CHARGE, cap, skw + " kW  ·  " + ssoc + "%", "ถึง " + tgt + "  " + eta, "กำลังชาร์จ", false);
+        return new Snap(CHARGE, cap, skw + " kW  ·  " + ssoc + "%", "ถึง " + tgt + "  " + eta, "กำลังชาร์จ", false,
+                soc < 0 ? "" : ssoc + "%", "", soc < 0 ? -1f : (float) Math.min(1.0, soc / 100.0), -1, false);
     }
 
     // ---------------- แอปหน้าสุด (เธรด island เท่านั้น) ----------------

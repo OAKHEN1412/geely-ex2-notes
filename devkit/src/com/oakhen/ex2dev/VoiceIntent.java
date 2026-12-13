@@ -195,13 +195,15 @@ final class VoiceIntent {
     /** ดัชนีของชื่อที่ตรงที่สุด (-1 = ไม่พบ) · pkgs ใช้ช่วยแอพที่ชื่อบนจอไม่ตรงคำเรียก (เช่น CarPlay) */
     static int matchApp(String spoken, List<String> labels, List<String> pkgs) {
         String q = compact(spoken);
-        for (String[] a : ALIAS) q = q.replace(a[0], a[1]);
-        if (q.isEmpty()) return -1;
+        String canon = AppName.canon(spoken);   // "Google Maps"/"กูเกิลแมพ"/"แมพ" → maps เสมอ (ไม่ใช่แอป Google)
+        if (canon != null) q = canon; else for (String[] a : ALIAS) q = q.replace(a[0], a[1]);
+        if (q.isEmpty() || AppName.bareGoogle(spoken)) return -1;
         int best = -1, bestScore = 49;   // ต้องได้ ≥ 50
         for (int i = 0; i < labels.size(); i++) {
             String l = compact(labels.get(i));
             int s = 0;
             if (l.isEmpty()) continue;
+            if (pkgs != null && AppName.blocked(pkgs.get(i))) continue;   // แอป Google: ห้ามเปิดด้วยคำสั่งเสียง
             if (l.equals(q)) s = 100;
             else if (l.contains(q)) s = 80 - Math.min(30, l.length() - q.length());
             else if (q.contains(l) && l.length() >= 3) s = 70 - Math.min(30, q.length() - l.length());
@@ -210,6 +212,7 @@ final class VoiceIntent {
                 if (sim >= 0.75) s = (int) (40 + sim * 30);
             }
             if (pkgs != null && q.length() >= 5 && pkgs.get(i) != null && pkgs.get(i).toLowerCase().contains(q)) s = Math.max(s, 55);
+            if (canon != null && pkgs != null && AppName.isGoogleMaps(pkgs.get(i))) s = 101;   // Google Maps ชนะ "Maps" ตัวอื่น
             if (s > bestScore) { bestScore = s; best = i; }
         }
         return best;

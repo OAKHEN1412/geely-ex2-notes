@@ -163,6 +163,23 @@ public final class MediaFeed {
             else c.getTransportControls().play();
         } catch (Throwable t) { Log.w(TAG, "playPause"); }
     }
+    /**
+     * ปุ่มพวงมาลัย: ข้ามคลิปของ session ที่กำลังเล่น (PLAYING) และไม่ใช่เพลงบลูทูธของรถ (SwcMediaPolicy.eligible)
+     * ใช้ตัวเดียวกับการ์ดเพลง (ctrls จาก MediaSessionManager) · true = สั่งแล้ว · false = ไม่มีอะไรเล่น/ยังไม่ได้สิทธิ์
+     */
+    public static synchronized boolean skipActive(Context ctx, boolean next) {
+        if (debug != null) return false;
+        attach(ctx);
+        for (MediaController c : ctrls) {
+            try {
+                PlaybackState s = c.getPlaybackState();
+                if (s == null || !SwcMediaPolicy.eligible(s.getState(), c.getPackageName())) continue;
+                if (next) c.getTransportControls().skipToNext(); else c.getTransportControls().skipToPrevious();
+                return true;
+            } catch (Throwable t) { Log.w(TAG, "skipActive " + t.getClass().getSimpleName()); }
+        }
+        return false;
+    }
     public static void next(Context ctx) { if (debug != null) return; try { MediaController c = chosen; if (c != null) c.getTransportControls().skipToNext(); } catch (Throwable t) { Log.w(TAG, "next"); } }
     public static void prev(Context ctx) { if (debug != null) return; try { MediaController c = chosen; if (c != null) c.getTransportControls().skipToPrevious(); } catch (Throwable t) { Log.w(TAG, "prev"); } }
     public static void seekTo(Context ctx, long ms) {

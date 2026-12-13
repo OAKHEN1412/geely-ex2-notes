@@ -277,7 +277,7 @@ final class OakUi {
         static final int SNOW = 0, MINUS = 1, PLUS = 2, PREV = 3, PLAYPAUSE = 4, NEXT = 5, GRID = 6, SEARCH = 7,
                 HOME = 8, WORK = 9, BOLT = 10, CLOSE = 11, GEAR = 12, NAV = 13, SPLIT = 14,
                 BACK = 15, CHEVRON_R = 16, CHEVRON_D = 17, MENU = 18, SWAP = 19, MIC = 20, MOON = 21, POWER = 22,
-                CAR = 23, PLAY = 24, BOT = 25, RESUME = 26, CHECK = 27;
+                CAR = 23, PLAY = 24, BOT = 25, RESUME = 26, CHECK = 27, PAUSE = 28;
         private final int kind;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path t = new Path();
@@ -413,6 +413,7 @@ final class OakUi {
                     poly(c, 3, 3, 3, 8, 8, 8);
                     break;
                 case CHECK: poly(c, 20, 6, 9, 17, 4, 12); break;
+                case PAUSE: c.drawLine(8, 5, 8, 19, p); c.drawLine(16, 5, 16, 19, p); break;
             }
             c.restore();
         }

@@ -290,6 +290,15 @@ final class SplitBackButtons {
             SplitScreen.launchSet(app, keep);
             return;
         }
+        // เติมช่องว่างด้วยแมพ (หรือเติมคู่ของแมพ) → สัดส่วนต้องเป็นแมพ 1/3 → จัดทั้งชุดใหม่ (แอพเดิมไม่ปิด)
+        if (old == null && apps.size() == 2 && apps.get(0) != null && apps.get(1) != null && SplitScreen.isNavPair(apps)) {
+            Rect[] want = SplitScreen.layoutFor(app, apps);
+            if (Math.abs(want[0].right - rects[0].right) > 8) {
+                clearNow(app);
+                SplitScreen.launchSet(app, apps);
+                return;
+            }
+        }
         if (apps.indexOf(null) < 0) Prefs.of(app).edit().putString(SplitScreen.K_LAST, SplitScreen.flatten(apps)).apply();   // "ชุดล่าสุด" = ชุดที่แก้แล้ว (ครบทุกช่อง)
         SplitScreen.sSession.add(cn.getPackageName());   // ให้รอบตรวจนับแอพที่กำลังเปิดว่าเป็นของชุด (ไม่ซ่อนตัวเลือกแอพ)
         final boolean oldBackdrop = sBackdrop;

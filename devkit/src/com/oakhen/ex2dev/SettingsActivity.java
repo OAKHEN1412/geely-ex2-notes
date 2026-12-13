@@ -373,6 +373,22 @@ public class SettingsActivity extends Activity {
         footer("ตัวอย่าง: “เปิดแอร์” · “ยี่สิบห้าองศา” · “พัดลม 3” · “โหมดอีโค” · “เปิดยูทูป” · “เพลงถัดไป”\n"
                 + "ประโยคยาว/หลายคำสั่ง ส่งให้ Claude ช่วยคิด (ตั้งในหมวดผู้ช่วย AI)");
 
+        LinearLayout tg = group("เสียงตอบกลับ");
+        String curVoice = VoiceAssistant.voicePref(app);
+        for (int i = 0; i < VoiceAssistant.VOICES.length; i++) {
+            final String name = VoiceAssistant.VOICES[i];
+            boolean on = name.equals(curVoice) || (curVoice.isEmpty() && i == VoiceAssistant.VOICES.length - 1);
+            rowAction(tg, (on ? "✓  " : "     ") + VoiceAssistant.VOICE_LABELS[i], on ? ACCENT_TEXT : TEXT, v -> {
+                VoiceAssistant.setVoicePref(app, name, null);
+                VoiceAssistant.preview(app, "สวัสดีครับ นี่คือเสียงที่เลือก");
+                reload();
+            });
+        }
+        rowSwitch(tg, "พูดตอบเมื่อสั่งจากปุ่มบนจอ", "ปิด = แสดงแค่ข้อความในลูกโป่ง (ปุ่มพวงมาลัยพูดเสมอ)", VoiceCmd.K_SPEAK, true)
+                .setOnCheckedChangeListener(saver(VoiceCmd.K_SPEAK));
+        rowAction(tg, "ทดลองฟัง", ACCENT_TEXT, v -> VoiceAssistant.preview(app, "สวัสดีครับ แบตเหลือเจ็ดสิบหกเปอร์เซ็นต์"));
+        footer("ใช้เสียงไทยของ Google · ไม่มีเน็ตจะใช้เสียงออฟไลน์แบบเดียวกัน");
+
         header("ปุ่มพวงมาลัย");
         LinearLayout card = surface();
         content.addView(card, lp(-1, -2, 0, dp(8)));
@@ -469,6 +485,24 @@ public class SettingsActivity extends Activity {
                 cc.optBoolean("configured") ? GREEN : ORANGE);
         rowNav(g, "เปิด Claude Code บนจอ", "พิมพ์คุยจากมือถือ (แป้นพิมพ์บนจอรถใช้ไม่ได้)", null, v -> openClaudeCode());
         footer("ล็อกอิน/ใส่ token และพิมพ์คุยได้ที่หน้าเว็บในมือถือ → แท็บ “ผู้ช่วย” · สั่งเสียงประโยคยาวจะใช้ Claude Code ก่อน");
+
+        LinearLayout m = group("ความจำของ Claude");
+        rowAction(m, "ดูสิ่งที่จำไว้", ACCENT_TEXT, v -> new Thread(() -> {
+            final String t = ClaudeCode.memoryText(app);
+            runOnUiThread(() -> new AlertDialog.Builder(this, dark ? AlertDialog.THEME_DEVICE_DEFAULT_DARK : AlertDialog.THEME_DEVICE_DEFAULT_LIGHT)
+                    .setTitle("Claude จำไว้ว่า")
+                    .setMessage(t == null ? "อ่านไม่ได้ (Termux ไม่ตอบ)" : t.isEmpty() ? "ยังไม่มี — พูดว่า “จำไว้ว่า…” ได้เลย" : t)
+                    .setPositiveButton("ปิด", null).show());
+        }).start());
+        rowAction(m, "ล้างความจำทั้งหมด", ORANGE, v -> new AlertDialog.Builder(this, dark ? AlertDialog.THEME_DEVICE_DEFAULT_DARK : AlertDialog.THEME_DEVICE_DEFAULT_LIGHT)
+                .setTitle("ล้างความจำ Claude?")
+                .setMessage("ลบสิ่งที่จำไว้และบทสนทนาล่าสุดทั้งหมด ย้อนกลับไม่ได้")
+                .setPositiveButton("ล้าง", (d, w) -> new Thread(() -> {
+                    final String err = ClaudeCode.clearMemory(app);
+                    runOnUiThread(() -> toast(err == null ? "ล้างความจำแล้ว" : "ล้างไม่สำเร็จ: " + err));
+                }).start())
+                .setNegativeButton("ยกเลิก", null).show());
+        footer("พูดว่า “จำไว้ว่า…” ให้ Claude จด · “ลืม…” ให้ลบ · “จำอะไรเกี่ยวกับฉันบ้าง” ให้สรุป · จำบทสนทนา 30 รอบล่าสุดให้เอง");
 
         LinearLayout k = group("หรือ Claude API key (จ่ายตามใช้)");
         String hint = ClaudeAgent.keyHint(app);

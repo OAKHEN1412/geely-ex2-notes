@@ -29,6 +29,7 @@ import java.util.List;
  * SpeechRecognizer ต้องสร้าง/ใช้บนเธรด main · กดซ้ำระหว่างฟัง = ยกเลิก
  */
 final class VoiceCmd {
+    static final String K_SPEAK = "voicecmd_speak";
     static final String TAG = "EX2Voice";
     static final String K_OFFLINE = "voice_offline";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -225,6 +226,9 @@ final class VoiceCmd {
                 Log.i(TAG, "ตอบ via " + res.route + " tried=" + res.tried + " " + (android.os.SystemClock.elapsedRealtime() - t0) + "ms → " + m);
                 Log.i(ClaudeCode.TAG, "voice total " + (android.os.SystemClock.elapsedRealtime() - t0) + "ms route=" + res.route + " tried=" + res.tried);
                 show(app, m, res.route == VoiceRoute.Route.LOCAL || res.route == VoiceRoute.Route.KEYWORD ? 4000 : Math.max(4000, Math.min(12000, m.length() * 120L)));
+                // พูดตอบด้วย (เสียงเดียวกับผู้ช่วยพวงมาลัย — เลือกได้ในหน้า สั่งด้วยเสียง)
+                String sp = VoiceRoute.speakable(m.replace("⚠️", "").replace("✓", "")).trim();
+                if (!sp.isEmpty() && Prefs.of(app).getBoolean(K_SPEAK, true)) VoiceAssistant.preview(app, sp);
             }
         }, "ex2-voice-route").start();
     }

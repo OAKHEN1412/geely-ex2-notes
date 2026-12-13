@@ -68,6 +68,7 @@ final class SwcWatch {
     }
     static void setAction(Context c, int prop, boolean longPress, String a) { Prefs.of(c).edit().putString(key(prop, longPress), a).apply(); }
     private static String key(int prop, boolean longPress) { return (longPress ? "swcL_" : "swc_") + Integer.toHexString(prop); }
+    private static long sLastSkipAt;
     private static final java.util.Map<Integer, Long> sDownAt = new java.util.HashMap<Integer, Long>();
 
     /** เริ่มฟังปุ่ม (DevService) · ต่อ VHAL ไม่ได้ → ลองใหม่ทุก 10 วิ สูงสุด ~5 นาที */
@@ -153,6 +154,8 @@ final class SwcWatch {
         boolean longPress = down != null && now - down >= LONG_MS;
         synchronized (SwcWatch.class) { Seen s = sSeen.get(prop); if (s != null) s.lastLong = longPress; }
         String a = action(app, prop, longPress);
+        // next/prev: รถส่งไปเพลงบลูทูธเสมอ → ถ้ามีแอปอื่นกำลังเล่นอยู่ (YouTube ฯลฯ) สั่งข้ามให้เอง · ไม่มี = ปล่อยรถทำตามเดิม
+        if ("none".equals(a) && !longPress) skipActive(app, prop, val, now);
         if ("drive".equals(a)) cycle(app, Vhal.DRIVE_MODE, Vhal.DRIVE_AREAS,
                 new int[]{Vhal.DRIVE_ECO, Vhal.DRIVE_COMFORT, Vhal.DRIVE_DYNAMIC}, new String[]{"ECO", "COMFORT", "SPORT"}, "โหมดขับ");
         else if ("regen".equals(a)) cycle(app, Vhal.REGEN, Vhal.REGEN_AREAS,
@@ -186,6 +189,15 @@ final class SwcWatch {
                 });
             }
         });
+    }
+
+    /** ปุ่ม next/prev ที่ไม่ได้ตั้ง action ไว้: สั่งข้ามให้ session ที่กำลังเล่น (ไม่ใช่เพลงบลูทูธของรถ) · ไม่มี = ไม่ทำอะไร */
+    private static void skipActive(Context app, int prop, int val, long now) {
+        int act = SwcMediaPolicy.keyAction(prop, val);
+        if (act == SwcMediaPolicy.NONE || !SwcMediaPolicy.debounceOk(now, sLastSkipAt)) return;
+        boolean did = MediaFeed.skipActive(app, act == SwcMediaPolicy.NEXT);
+        Log.i(TAG, "ปุ่ม " + (act == SwcMediaPolicy.NEXT ? "ถัดไป" : "ก่อนหน้า") + " → " + (did ? "ข้ามให้แอปที่เล่นอยู่" : "ไม่มีแอปอื่นเล่นอยู่ (ปล่อยรถทำตามเดิม)"));
+        if (did) sLastSkipAt = now;
     }
 
     static void media(int code) {

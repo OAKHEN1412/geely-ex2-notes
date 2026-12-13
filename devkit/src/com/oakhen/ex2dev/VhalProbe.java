@@ -41,6 +41,10 @@ public class VhalProbe extends BroadcastReceiver {
             VoiceCmd.said(app, in.getStringExtra("said"));
             return;
         }
+        if (in.hasExtra("ttsvoice") || in.hasExtra("ttspitch")) {   // เลือกเสียง TTS: --es ttsvoice th-th-x-xxx-network --es ttspitch 0.8 · ttsvoice "" = ค่าเริ่มต้น · log "TTS voice:" ทุกเสียงไทย
+            VoiceAssistant.setVoicePref(app, in.getStringExtra("ttsvoice"), in.getStringExtra("ttspitch"));
+            return;
+        }
         if (in.hasExtra("saidva")) {    // เหมือนกัน แต่เข้า pipeline ของผู้ช่วยพวงมาลัย (VoiceAssistant: การ์ตูน + TTS)
             VoiceAssistant.debugSay(app, in.getStringExtra("saidva"));
             return;

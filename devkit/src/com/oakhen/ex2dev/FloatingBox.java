@@ -57,6 +57,11 @@ public class FloatingBox {
     static View sStatus, sStatusIc, sMenuIc;
     static TextView sStatusTx, sCl1, sCl2, sCl3;
     static int sPanelKind = -1;   // ชนิดกิจกรรมที่แผงโชว์อยู่ (-1 = แผงเมนูปกติ)
+    // แท็บแนวตั้งบาง (ค่าปกติตอนมีกิจกรรม): ไอคอน + ข้อความสั้น + แถบ progress แนวตั้ง · ขยายเป็นแคปซูลแนวนอนชั่วคราวตาม IslandMode
+    static View sTab, sTabIc, sTabFill;
+    static TextView sTabTx;
+    static int sTabKind = -1, sTabIcon = -1;
+    static float sTabProg = -2f;
     static android.content.BroadcastReceiver sDbgRecv;
 
     private static int overlayType() {
@@ -125,6 +130,7 @@ public class FloatingBox {
         }
         sBlack = null; sPanel = null; sBox = null;
         sBoxLp = null; sBoxIsl = null; sStatus = null; sStatusIc = null; sMenuIc = null; sStatusTx = null;
+        sTab = null; sTabIc = null; sTabFill = null; sTabTx = null; sTabKind = -1; sTabIcon = -1; sTabProg = -2f;
         sCl1 = null; sCl2 = null; sCl3 = null; sPanelKind = -1; sSnap = LiveIsland.EMPTY;
     }
 
@@ -181,7 +187,11 @@ public class FloatingBox {
                         return true;
                     case MotionEvent.ACTION_UP:
                         v.setPressed(false);   // pressed state ของแท็บ (หน้าตาเท่านั้น)
-                        if (!moved) togglePanel(ctx, wm, lp); else snapToEdge(wm, box, lp);
+                        if (!moved) {
+                            // แท็บแนวตั้งตอนหด: แตะ = ขยาย 6 วิ (แตะอีกทีตอนขยาย/ไม่มีกิจกรรม = ทำงานเดิม)
+                            if (sPanel == null && sSnap.kind != LiveIsland.NONE && !sSnap.expanded) LiveIsland.tapExpand();
+                            else togglePanel(ctx, wm, lp);
+                        } else snapToEdge(wm, box, lp);
                         return true;
                     case MotionEvent.ACTION_CANCEL:
                         v.setPressed(false);
@@ -297,7 +307,15 @@ public class FloatingBox {
         final OakUi.Island isl = new OakUi.Island(ctx);
         final int fil = (int) isl.fillet(), slack = dp(ctx, 10);
         shell.setBackground(isl);
-        shell.addView(panel, new FrameLayout.LayoutParams(-2, -2));
+        // แถบโหมดขับ (SPORT/COMFORT/ECO ลากเลือก) อยู่ข้างแผง ด้านในจอ · outer = เนื้อหาเดียวของ shell (islandAnimate ตัด/จางที่ child 0)
+        final LinearLayout outer = new LinearLayout(ctx);
+        outer.setOrientation(LinearLayout.HORIZONTAL);
+        View driveCol = buildDriveColumn(ctx);
+        boolean colFirst = sBoxIsl == null || sBoxIsl.right();
+        if (colFirst) outer.addView(driveCol);
+        outer.addView(panel, new LinearLayout.LayoutParams(-2, -2));
+        if (!colFirst) outer.addView(driveCol);
+        shell.addView(outer, new FrameLayout.LayoutParams(-2, -2));
         shell.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { collapse(wm); } });   // แตะขอบเกาะ = หด
         shell.setOnTouchListener(new View.OnTouchListener() {   // แตะนอกแผง = หดกลับเข้าขอบ
             public boolean onTouch(View v, MotionEvent e) {
@@ -331,11 +349,11 @@ public class FloatingBox {
         int W = shell.getMeasuredWidth(), H = shell.getMeasuredHeight();
         isl.restW = sBox != null && sBox.getWidth() > 0 ? sBox.getWidth() : dp(ctx, OakUi.ISLAND_W);
         isl.restTop = boxLp.y + fil - lp.y;
-        isl.restBottom = isl.restTop + dp(ctx, OakUi.ISLAND_BODY_H);
+        isl.restBottom = isl.restTop + (sBox != null && sBox.getHeight() > 0 ? sBox.getHeight() - 2 * fil : dp(ctx, OakUi.ISLAND_BODY_H));   // แท็บแนวตั้งสูงกว่าเกาะ ☰
         isl.restR = dp(ctx, OakUi.ISLAND_R);
         isl.fullW = W - slack; isl.fullTop = fil; isl.fullBottom = H - fil; isl.fullR = dp(ctx, OakUi.R_CARD);
         isl.morph(0);
-        panel.setAlpha(0f);
+        outer.setAlpha(0f);
         wm.addView(shell, lp);
         sPanel = shell;
         islandAnimate(shell, true, null);
@@ -364,13 +382,41 @@ public class FloatingBox {
         st.addView(tx, tl);
         box.addView(st, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL | Gravity.START));
         sStatus = st; sStatusIc = ic; sStatusTx = tx; sStatusKind = -1;
+        // แท็บแนวตั้ง (หด): กว้างเท่าเกาะ ☰ (44dp) ชิดขอบ · ไม่ยื่นเข้าจอ · บน/ล่างเว้นที่โค้งเว้า (fillet) ให้ตัวเกาะสูงตามเนื้อหา
+        LinearLayout tab = new LinearLayout(ctx);
+        tab.setOrientation(LinearLayout.VERTICAL);
+        tab.setGravity(Gravity.CENTER_HORIZONTAL);
+        int fp = (int) isl.fillet();
+        tab.setPadding(0, fp + dp(ctx, 8), 0, fp + dp(ctx, 8));
+        tab.setVisibility(View.GONE);
+        View tic = new View(ctx);
+        tab.addView(tic, new LinearLayout.LayoutParams(dp(ctx, 22), dp(ctx, 22)));
+        TextView ttx = OakUi.text(ctx, "", 13, OakUi.TXT, OakUi.medium());
+        ttx.setIncludeFontPadding(false);
+        ttx.setSingleLine(true);
+        ttx.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams ttl = new LinearLayout.LayoutParams(dp(ctx, 42), -2);
+        ttl.topMargin = dp(ctx, 4);
+        tab.addView(ttx, ttl);
+        FrameLayout track = new FrameLayout(ctx);   // แถบ progress แนวตั้ง: รางบาง 4dp สูง 30dp · เติมจากล่างขึ้นบน
+        track.setBackground(OakUi.round(ctx, OakUi.TRACK_OFF, 2));
+        View tfill = new View(ctx);
+        tfill.setBackground(OakUi.round(ctx, OakUi.ACC_TXT, 2));
+        track.addView(tfill, new FrameLayout.LayoutParams(-1, 0, Gravity.BOTTOM));
+        LinearLayout.LayoutParams trl = new LinearLayout.LayoutParams(dp(ctx, 4), dp(ctx, 30));
+        trl.topMargin = dp(ctx, 6);
+        tab.addView(track, trl);
+        box.addView(tab, new FrameLayout.LayoutParams(dp(ctx, OakUi.ISLAND_W), -2, Gravity.CENTER_VERTICAL | Gravity.END));
+        sTab = tab; sTabIc = tic; sTabTx = ttx; sTabFill = tfill; sTabKind = -1; sTabIcon = -1; sTabProg = -2f;
         liveSide(ctx);
         // กว้างเปลี่ยน (แคปซูลโผล่/หาย/ข้อความเปลี่ยน) → ขยายตัว body ตาม + คงชิดขอบขวาถ้าเดิมชิดขอบอยู่
         box.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
-                final int nw = r - l, ow = or - ol;
-                if (nw <= 0 || nw == ow) return;
-                isl.setBody(nw, isl.fillet(), isl.fillet() + dp(ctx, OakUi.ISLAND_BODY_H), dp(ctx, OakUi.ISLAND_R));
+                final int nw = r - l, ow = or - ol, nh = b - t, oh = ob - ot;
+                if (nw <= 0 || (nw == ow && nh == oh)) return;
+                // body สูงตามหน้าต่าง (เว้นโค้งเว้าบน/ล่าง): แท็บแนวตั้งสูงกว่าเกาะ ☰ เดิม (80dp → body 56dp)
+                isl.setBody(nw, isl.fillet(), Math.max(isl.fillet() + dp(ctx, OakUi.ISLAND_BODY_H), nh - isl.fillet()), dp(ctx, OakUi.ISLAND_R));
+                if (nw == ow) return;
                 final WindowManager.LayoutParams lp = sBoxLp;
                 if (ow <= 0 || lp == null || sBox != box) return;
                 try {
@@ -398,6 +444,7 @@ public class FloatingBox {
         if (right) { sl.leftMargin = dp(ctx, 14); sl.rightMargin = dp(ctx, OakUi.ISLAND_W); }
         else { sl.rightMargin = dp(ctx, 14); sl.leftMargin = dp(ctx, OakUi.ISLAND_W); }
         sStatus.setLayoutParams(sl);
+        if (sTab != null) sTab.setLayoutParams(new FrameLayout.LayoutParams(dp(ctx, OakUi.ISLAND_W), -2, Gravity.CENTER_VERTICAL | (right ? Gravity.END : Gravity.START)));
     }
 
     private static void startLive(final Context ctx, final WindowManager wm) {
@@ -422,6 +469,8 @@ public class FloatingBox {
         sSnap = s;
         if (s.kind == LiveIsland.NONE) {
             sStatus.setVisibility(View.GONE);
+            if (sTab != null) sTab.setVisibility(View.GONE);
+            if (sMenuIc != null) sMenuIc.setVisibility(View.VISIBLE);
             box.setContentDescription("เมนู OAKHEN");
         } else {
             if (s.kind != sStatusKind) {
@@ -438,11 +487,44 @@ public class FloatingBox {
                 sStatusIc.setLayoutParams(il);
             }
             if (!s.cap.equals(sStatusTx.getText().toString())) sStatusTx.setText(s.cap);
-            sStatus.setVisibility(View.VISIBLE);
+            // หด = แท็บแนวตั้งบาง (☰ ถูกแทนด้วยแท็บ · แตะแท็บ = ขยาย แล้วแตะอีกที = แผง) · ขยาย = แคปซูลแนวนอนเดิม
+            boolean tabMode = !s.expanded && sTab != null;
+            sStatus.setVisibility(tabMode ? View.GONE : View.VISIBLE);
+            if (sMenuIc != null) sMenuIc.setVisibility(tabMode ? View.GONE : View.VISIBLE);
+            if (sTab != null) sTab.setVisibility(tabMode ? View.VISIBLE : View.GONE);
+            if (tabMode) updateTab(ctx, s);
             box.setContentDescription("เมนู OAKHEN · " + s.cap);
         }
         if (sPanel != null && sPanelKind >= 0) {   // แผงของกิจกรรมเปิดอยู่: ชนิดเปลี่ยน/หมด = หด · ชนิดเดิม = อัปเดตตัวหนังสือ
             if (s.kind != sPanelKind) collapse(wm); else updateCard(s);
+        }
+    }
+
+    /** เนื้อแท็บแนวตั้ง: ไอคอน (▷/⏸ · ลูกศรเลี้ยวของ Maps · ⚡ · จุดเขียว) + ข้อความสั้น (300ม) + แถบ progress */
+    private static void updateTab(Context ctx, LiveIsland.Snap s) {
+        if (sTab == null) return;
+        android.graphics.drawable.Drawable ic;
+        int w = 22, h = 22;
+        if (s.kind == LiveIsland.CALL) { ic = OakUi.round(ctx, OakUi.OK, 6); w = 12; h = 12; }
+        else if (s.kind == LiveIsland.NAV) {
+            android.graphics.Bitmap bm = null;
+            try { NavFeed.Nav n = NavFeed.nav(); if (n != null) bm = n.icon; } catch (Throwable ignored) {}
+            ic = bm != null && !bm.isRecycled() ? new android.graphics.drawable.BitmapDrawable(ctx.getResources(), bm) : new OakUi.Ic(OakUi.Ic.NAV, OakUi.ACC_TXT);
+        }
+        else if (s.kind == LiveIsland.CHARGE) ic = new OakUi.Ic(OakUi.Ic.BOLT, OakUi.OK);
+        else ic = new OakUi.Ic(s.playing ? OakUi.Ic.PLAY : OakUi.Ic.PAUSE, OakUi.ACC_TXT);   // เพลง: ▷ กำลังเล่น · ⏸ หยุด
+        sTabIc.setBackground(ic);
+        LinearLayout.LayoutParams il = (LinearLayout.LayoutParams) sTabIc.getLayoutParams();
+        il.width = dp(ctx, w); il.height = dp(ctx, h); sTabIc.setLayoutParams(il);
+        boolean hasTx = s.tab != null && s.tab.length() > 0;
+        sTabTx.setVisibility(hasTx ? View.VISIBLE : View.GONE);
+        if (hasTx && !s.tab.equals(sTabTx.getText().toString())) sTabTx.setText(s.tab);
+        View track = (View) sTabFill.getParent();
+        track.setVisibility(s.prog < 0f ? View.GONE : View.VISIBLE);
+        if (s.prog >= 0f) {
+            FrameLayout.LayoutParams fl = (FrameLayout.LayoutParams) sTabFill.getLayoutParams();
+            int fh = Math.round(dp(ctx, 30) * Math.max(0f, Math.min(1f, s.prog)));
+            if (fl.height != fh) { fl.height = fh; sTabFill.setLayoutParams(fl); }
         }
     }
 
@@ -631,6 +713,58 @@ public class FloatingBox {
             if (lp.y > maxY) lp.y = maxY;
             wm.updateViewLayout(box, lp);
         } catch (Throwable ignored) {}
+    }
+
+    // ---------- แถบโหมดขับ (SPORT บน / COMFORT กลาง / ECO ล่าง) ----------
+    // กดค้างลาก ไฮไลต์ ปล่อย = สั่ง · แตะเฉย ๆ ไม่เปลี่ยน · เรียก Vhal บนเธรด VHAL · หลังสั่งอ่านกลับยืนยัน (ไม่เปลี่ยน = "เปลี่ยนไม่ได้") · ไม่แตะรีเจน
+    private static final int[] DRIVE_VALS = {Vhal.DRIVE_DYNAMIC, Vhal.DRIVE_COMFORT, Vhal.DRIVE_ECO};   // บน→ล่าง ตรง DriveSlider
+
+    private static View buildDriveColumn(final Context ctx) {
+        final Context app = ctx.getApplicationContext();
+        LinearLayout col = new LinearLayout(ctx);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        col.setPadding(dp(ctx, 6), dp(ctx, 8 + OakUi.BTN_H + 4), dp(ctx, 6), dp(ctx, 8));
+        TextView lab = OakUi.text(ctx, "โหมดขับ", 14, OakUi.TXT2, OakUi.medium());
+        lab.setIncludeFontPadding(true);
+        col.addView(lab, new LinearLayout.LayoutParams(-2, -2));
+        final DriveBar bar = new DriveBar(ctx);
+        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(dp(ctx, 84), dp(ctx, 168));
+        bl.topMargin = dp(ctx, 6);
+        col.addView(bar, bl);
+        final TextView st = OakUi.text(ctx, "", 13, OakUi.TXT2, OakUi.regular());
+        st.setIncludeFontPadding(true);
+        st.setSingleLine(true);
+        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-2, -2);
+        sl.topMargin = dp(ctx, 4);
+        col.addView(st, sl);
+        bar.setCommit(new DriveBar.Commit() {
+            public void onCommit(final int step) {
+                st.setTextColor(OakUi.TXT2); st.setText("กำลังสั่ง…");
+                Vhal.thread().post(new Runnable() { public void run() {
+                    try { Vhal.setInt(app, Vhal.DRIVE_MODE, DRIVE_VALS[step], Vhal.DRIVE_AREAS); } catch (Throwable t) { android.util.Log.w("EX2Dev", "drive set", t); }
+                } });
+                driveRead(app, bar, st, step, 500);
+            }
+        });
+        driveRead(app, bar, st, -1, 0);   // เปิดแผง = อ่านโหมดปัจจุบันจากรถ
+        return col;
+    }
+
+    /** อ่านโหมดขับจากรถ (เธรด VHAL) แล้วแสดงบน main · wanted >= 0 = เพิ่งสั่ง → ไม่ตรง = "เปลี่ยนไม่ได้" */
+    private static void driveRead(final Context app, final DriveBar bar, final TextView st, final int wanted, long delayMs) {
+        Vhal.thread().postDelayed(new Runnable() { public void run() {
+            Integer v = null;
+            try { v = Vhal.getInt(app, Vhal.DRIVE_MODE, Vhal.DRIVE_AREAS); } catch (Throwable t) { android.util.Log.w("EX2Dev", "drive get", t); }
+            final int cur = DriveSlider.stepOfValue(v, DRIVE_VALS);
+            mainH().post(new Runnable() { public void run() {
+                if (!bar.isAttachedToWindow()) return;
+                bar.setCurrent(cur);
+                if (wanted >= 0 && !DriveSlider.confirmed(wanted, cur)) { st.setTextColor(OakUi.WARN); st.setText("เปลี่ยนไม่ได้"); }
+                else if (cur < 0) { st.setTextColor(OakUi.TXT2); st.setText("ไม่ทราบ"); }
+                else { st.setTextColor(OakUi.TXT2); st.setText(DriveSlider.LABELS[cur]); }
+            } });
+        } }, delayMs);
     }
 
     /** แถวเมนู: ไอคอนเส้น + ข้อความ สูง 64dp · พื้นโปร่งใส กดแล้วเป็นพื้นปุ่ม (จาง 120ms) */

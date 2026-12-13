@@ -24,9 +24,9 @@ public class VoiceIntentTest {
         check(ok, "\"" + phrase + "\" → " + v + (ok ? "" : "   (ต้องการ " + Arrays.asList(apps) + ")"));
     }
 
-    static final List<String> LABELS = Arrays.asList("YouTube", "YouTube Music", "Maps", "Spotify", "CarPlay", "Chrome", "การตั้งค่า", "LINE", "Gallery");
+    static final List<String> LABELS = Arrays.asList("YouTube", "YouTube Music", "Maps", "Spotify", "CarPlay", "Chrome", "การตั้งค่า", "LINE", "Gallery", "Google", "Maps.me");
     static final List<String> PKGS = Arrays.asList("com.google.android.youtube", "com.google.android.apps.youtube.music",
-            "com.google.android.apps.maps", "com.spotify.music", "com.njda.carplay", "com.android.chrome", "com.android.settings", "jp.naver.line.android", "com.android.gallery3d");
+            "com.google.android.apps.maps", "com.spotify.music", "com.njda.carplay", "com.android.chrome", "com.android.settings", "jp.naver.line.android", "com.android.gallery3d", "com.google.android.googlequicksearchbox", "com.mapswithme.maps.pro");
     static void app(String spoken, String expectLabel) {
         int i = VoiceIntent.matchApp(spoken, LABELS, PKGS);
         String got = i < 0 ? null : LABELS.get(i);
@@ -133,6 +133,19 @@ public class VoiceIntentTest {
         app("ตั้งค่า", "การตั้งค่า");
         app("ไลน์", "LINE");
         app("ซูเปอร์มาริโอ", null);
+        System.out.println("5b) Google Maps ต้องไม่กลายเป็นแอป Google (googlequicksearchbox ห้ามเปิดผ่านคำสั่งเสียง)");
+        for (String s : new String[]{"Google Maps", "google map", "Google Map", "googlemaps", "google  maps", "กูเกิ้ลแมพ", "กูเกิลแมพ", "กูเกิ้ล แมพ", "กูเกิ้ลแม็ป", "กูเกิลแมป",
+                "กูเกิ้ลแผนที่", "กูเกิลแผนที่", "กูเกิ้ลแมพส์", "แมพ", "แม็ป", "แมป", "map", "maps", "แผนที่", "แอพแผนที่", "แอปแมพ", "google แมพ", "กูเกิ้ล map"}) {
+            app(s, "Maps");
+        }
+        app("Google", null);          // "เปิด Google" เปล่า ๆ = ไม่เปิดแอป Google
+        app("กูเกิ้ล", null);
+        app("google app", null);
+        check(VoiceIntent.matchApp("Google Maps", Arrays.asList("Google", "Maps"), Arrays.asList(AppName.GOOGLE_APP_PKG, AppName.MAPS_PKG)) == 1, "จับคู่ Google Maps เมื่อมีทั้ง Google + Maps → Maps");
+        check(VoiceIntent.matchApp("Google Maps", Arrays.asList("Google"), Arrays.asList(AppName.GOOGLE_APP_PKG)) == -1, "มีแต่แอป Google ไม่มี Maps → ไม่เปิดอะไร");
+        check(VoiceIntent.matchApp("แผนที่", Arrays.asList("Maps.me", "Maps"), Arrays.asList("com.mapswithme.maps.pro", AppName.MAPS_PKG)) == 1, "แผนที่ → Google Maps ไม่ใช่ Maps.me");
+        check("maps".equals(AppName.canon("เปิด Google Maps".replaceFirst("^เปิด", "").trim())), "AppName.canon google maps");
+        check(AppName.canon("YouTube") == null && AppName.canon("Spotify") == null && AppName.canon("ยูทูป") == null && AppName.canon("เกมส์") == null, "canon ไม่กลืนแอปอื่น");
 
         System.out.println("10) ผลจาก LLM");
         check(VoiceIntent.fromLlm("open_app", "ยูทูป", null, null).kind == VoiceIntent.Kind.OPEN_APP, "open_app");

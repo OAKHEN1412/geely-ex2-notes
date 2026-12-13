@@ -62,6 +62,8 @@ final class SplitResume {
 
     private static Handler sMain;
     private static View sBtn;
+    private static WindowManager.LayoutParams sBtnLp;
+    private static boolean sBtnRight;
     private static boolean sShown;
     private static volatile boolean sGearBad = true;
 
@@ -211,8 +213,38 @@ final class SplitResume {
         synchronized (SplitResume.class) {
             want = sPending && !sGearBad && SystemClock.elapsedRealtime() - sSince <= WINDOW_MS;
         }
+        if (want && sShown && sBtn != null && sBtnLp != null) {   // เกาะ ☰ ขยับ/สูงขึ้น (แท็บแนวตั้ง) → ป้ายตามไป ไม่ทับ
+            try {
+                int[] pl = placement(app, sBtnLp.height);
+                if ((pl[0] == 1) != sBtnRight) { hideBtn(app); showBtn(app); return; }
+                if (pl[1] != sBtnLp.y) { sBtnLp.y = pl[1]; ((WindowManager) app.getSystemService(Context.WINDOW_SERVICE)).updateViewLayout(sBtn, sBtnLp); }
+            } catch (Throwable t) { Log.w(TAG, "reposition", t); }
+            return;
+        }
         if (want == sShown) return;
         if (want) showBtn(app); else hideBtn(app);
+    }
+
+    /**
+     * ด้าน + y ของป้าย: anchor = กรอบ "จริงบนจอ" ของเกาะ ☰ (getLocationOnScreen · อ่านใหม่ทุกครั้ง — เดิมคำนวณครั้งเดียวจาก LayoutParams แล้วเพี้ยนจนทับกับป้ายนำทาง)
+     * จัดด้วย IslandLayout.stack: ใต้เกาะ + ช่องห่าง · ไม่พอที่ใต้ = ขึ้นไปเหนือเกาะ · ไม่ทับปุ่ม ☰
+     */
+    private static int[] placement(Context app, int h) {
+        WindowManager wm = (WindowManager) app.getSystemService(Context.WINDOW_SERVICE);
+        Point real = new Point(), area = new Point();
+        wm.getDefaultDisplay().getRealSize(real);
+        wm.getDefaultDisplay().getSize(area);   // พื้นที่แอพ (ไม่รวมแถบล่างรถ)
+        boolean right = true;
+        int aTop = dp(app, 360), aBot = aTop + dp(app, OakUi.ISLAND_BODY_H + OakUi.ISLAND_FILLET * 2);   // ไม่มีเกาะ ☰ = ช่วงมาตรฐาน y 360–440
+        View box = FloatingBox.sBox;
+        if (box != null && box.isAttachedToWindow() && box.getWidth() > 0) {
+            int[] loc = new int[2];
+            box.getLocationOnScreen(loc);
+            right = loc[0] + box.getWidth() / 2 > real.x / 2;
+            aTop = loc[1]; aBot = loc[1] + box.getHeight();
+        }
+        int[] ys = IslandLayout.stack(aTop, aBot, new int[]{h}, dp(app, 8), 0, area.y);
+        return new int[]{right ? 1 : 0, ys[0]};
     }
 
     private static void showBtn(final Context app) {
@@ -220,16 +252,9 @@ final class SplitResume {
         try {
             WindowManager wm = (WindowManager) app.getSystemService(Context.WINDOW_SERVICE);
             // ---- ตำแหน่ง: ขอบเดียวกับเกาะ ☰ ใต้เกาะ ☰ (ไม่มีกล่อง ☰ = ขอบขวา ใต้ช่วง y 360–440) ----
-            Point real = new Point();
-            wm.getDefaultDisplay().getRealSize(real);
-            boolean right = true;
-            int top = dp(app, 360 + OakUi.ISLAND_BODY_H + OakUi.ISLAND_FILLET * 2 + 4);
-            View box = FloatingBox.sBox;
-            if (box != null && box.isAttachedToWindow() && box.getLayoutParams() instanceof WindowManager.LayoutParams) {
-                WindowManager.LayoutParams bl = (WindowManager.LayoutParams) box.getLayoutParams();
-                right = bl.x + box.getWidth() / 2 > real.x / 2;
-                top = bl.y + box.getHeight() + dp(app, 4);
-            }
+            int h = dp(app, OakUi.ISLAND_BODY_H + OakUi.ISLAND_FILLET * 2);   // body 56 + โค้งเว้า 12 บน/ล่าง
+            int[] pl = placement(app, h);   // {ด้าน(1=ขวา), y} จากกรอบจริงบนจอของเกาะ ☰ (IslandLayout) — ไม่ซ้อนทับกับเกาะ ☰/แท็บนำทาง
+            boolean right = pl[0] == 1;
             // เกาะ: ไอคอนแบ่งจอ + "แบ่งจอเดิม" · กดแล้วพื้นสว่างขึ้น
             FrameLayout v = new FrameLayout(app);
             v.setContentDescription("แบ่งจอเดิม");
@@ -255,19 +280,17 @@ final class SplitResume {
                     SplitScreen.worker().post(new Runnable() { public void run() { SplitScreen.resumeLast(app); } });
                 }
             });
-            int h = dp(app, OakUi.ISLAND_BODY_H + OakUi.ISLAND_FILLET * 2);   // body 56 + โค้งเว้า 12 บน/ล่าง
             v.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
             int w = v.getMeasuredWidth();
             isl.setBody(w, fil, h - fil, dp(app, OakUi.ISLAND_R));
-            Point p = new Point();
-            wm.getDefaultDisplay().getSize(p);   // พื้นที่แอพ (ไม่รวมแถบล่างรถ)
             WindowManager.LayoutParams lp = new WindowManager.LayoutParams(w, h,
                     WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                     PixelFormat.TRANSLUCENT);
             lp.gravity = Gravity.TOP | (right ? Gravity.END : Gravity.START);
             lp.x = 0;
-            lp.y = Math.max(0, Math.min(top, p.y - h));
+            lp.y = pl[1];
+            sBtnLp = lp; sBtnRight = right;
             wm.addView(v, lp);
             sBtn = v; sShown = true;
         } catch (Throwable t) { Log.w(TAG, "show btn", t); sBtn = null; sShown = false; }
@@ -277,6 +300,6 @@ final class SplitResume {
     private static void hideBtn(Context app) {
         if (!sShown) return;
         try { ((WindowManager) app.getSystemService(Context.WINDOW_SERVICE)).removeView(sBtn); } catch (Throwable ignored) {}
-        sBtn = null; sShown = false;
+        sBtn = null; sBtnLp = null; sShown = false;
     }
 }

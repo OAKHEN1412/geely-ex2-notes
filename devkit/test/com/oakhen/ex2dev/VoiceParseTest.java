@@ -76,7 +76,26 @@ public class VoiceParseTest {
         int s3 = VoiceParse.score("smarttube", "SmartTube", "org.smarttube.stable");
         int s4 = VoiceParse.score("แผนที่", "Maps", "com.google.android.apps.maps");
         System.out.println("score youtube=" + s1 + " smarttube=" + s2 + " smarttube(พูดตรง)=" + s3 + " maps=" + s4);
-        if (!(s1 > s2 && s3 == 100 && s4 == 100)) { fail++; System.out.println("FAIL score"); }
+        if (!(s1 > s2 && s3 == 100 && s4 >= 100)) { fail++; System.out.println("FAIL score"); }
+
+        // Google Maps ต้องไม่ไปเป็นแอป Google · แอป Google ห้ามเปิดผ่านคำสั่ง
+        String[] gmSpoken = {"Google Maps", "google map", "กูเกิ้ลแมพ", "กูเกิลแม็ป", "กูเกิ้ล แผนที่", "แมพ", "แผนที่", "แม็ป", "maps"};
+        for (String sp : gmSpoken) {
+            int gm = VoiceParse.score(sp, "Maps", AppName.MAPS_PKG), gg = VoiceParse.score(sp, "Google", AppName.GOOGLE_APP_PKG);
+            boolean ok = gm >= 100 && gg == 0;
+            if (!ok) fail++;
+            System.out.println((ok ? "ok   " : "FAIL ") + "score \"" + sp + "\" maps=" + gm + " google=" + gg + " (maps≥100, google=0)");
+        }
+        int g1 = VoiceParse.score("Google", "Google", AppName.GOOGLE_APP_PKG), g2 = VoiceParse.score("google", "Google Search", AppName.GOOGLE_APP_PKG);
+        if (g1 != 0 || g2 != 0) { fail++; System.out.println("FAIL แอป Google ต้องได้ 0 (" + g1 + "," + g2 + ")"); } else System.out.println("ok   แอป Google ไม่ถูกจับคู่เลย");
+        int gm2 = VoiceParse.score("แมพ", "Maps", AppName.MAPS_PKG), gm3 = VoiceParse.score("แมพ", "Maps.me", "com.mapswithme.maps.pro");
+        if (!(gm2 > gm3)) { fail++; System.out.println("FAIL Google Maps ต้องชนะ Maps.me " + gm2 + " vs " + gm3); } else System.out.println("ok   Google Maps ชนะ Maps.me");
+        for (String p : new String[]{"เปิด Google Maps", "เปิดกูเกิ้ลแมพ", "open google map"}) {
+            VoiceParse.Cmd c = VoiceParse.parse(p);
+            boolean ok = c != null && c.kind.equals("app") && "maps".equals(VoiceParse.alias(c.app));
+            if (!ok) fail++;
+            System.out.println((ok ? "ok   " : "FAIL ") + p + "  →  " + (c == null ? "null" : c.kind + "[" + c.app + "] alias=" + VoiceParse.alias(c.app)));
+        }
 
         VoiceParse.Cmd any = VoiceParse.parseAny(Arrays.asList("สวัสดีครับ", "เปิดแอร์ครับ"));
         System.out.println("parseAny → " + any);

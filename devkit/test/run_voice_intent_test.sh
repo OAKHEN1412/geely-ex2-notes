@@ -8,5 +8,5 @@ if [ ! -x "$J/javac.exe" ] && [ ! -x "$J/javac" ]; then J="$(dirname "$(command 
 JAVAC="$J/javac"; JAVA="$J/java"
 [ -x "$J/javac.exe" ] && JAVAC="$J/javac.exe" && JAVA="$J/java.exe"
 W="$R/_build/test_voice"; rm -rf "$W"; mkdir -p "$W"
-"$JAVAC" -encoding UTF-8 -d "$W" "$R/devkit/src/com/oakhen/ex2dev/VoiceIntent.java" "$R/devkit/test/com/oakhen/ex2dev/VoiceIntentTest.java"
+"$JAVAC" -encoding UTF-8 -d "$W" "$R/devkit/src/com/oakhen/ex2dev/VoiceIntent.java" "$R/devkit/src/com/oakhen/ex2dev/AppName.java" "$R/devkit/test/com/oakhen/ex2dev/VoiceIntentTest.java"
 "$JAVA" -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -cp "$W" com.oakhen.ex2dev.VoiceIntentTest

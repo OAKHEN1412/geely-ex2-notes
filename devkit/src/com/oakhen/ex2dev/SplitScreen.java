@@ -183,10 +183,27 @@ final class SplitScreen {
 
     /** ชุดที่ arrange แล้ว → กรอบแต่ละช่อง */
     static Rect[] layoutFor(Context c, List<ComponentName> apps) {
-        if (!isCarPlayLayout(apps)) return layout(c, apps.size());
+        if (!isCarPlayLayout(apps)) {
+            Rect[] base = layout(c, apps.size());
+            if (isNavPair(apps)) {   // มี Maps/Waze 1 ใน 2 → แมพแคบ 1/3 (ค่าคงที่ใน SplitMath) · ทุกทางเปิดแบ่งจอผ่านที่นี่ (begin)
+                int[][] b = SplitMath.pair(base[0].left, base[0].top, base[1].right, base[0].bottom,
+                        apps.get(0) != null && SplitMath.isNav(apps.get(0).getPackageName()),
+                        apps.get(1) != null && SplitMath.isNav(apps.get(1).getPackageName()));
+                for (int k = 0; k < 2; k++) base[k] = new Rect(b[k][0], b[k][1], b[k][2], b[k][3]);
+            }
+            return base;
+        }
         Rect[] out = {new Rect(), new Rect(), new Rect()};
         CarPlayDivider.compute(layout(c, 1)[0], Prefs.of(c).getInt(K_CP_W, CP_WIN_W), out);
         return out;
+    }
+
+    /** ชุด 2 ช่องธรรมดาที่มีแอพนำทาง (ช่องว่างนับว่าไม่ใช่แมพ) */
+    static boolean isNavPair(List<ComponentName> apps) {
+        if (apps == null || apps.size() != 2) return false;
+        boolean a = apps.get(0) != null && SplitMath.isNav(apps.get(0).getPackageName());
+        boolean b = apps.get(1) != null && SplitMath.isNav(apps.get(1).getPackageName());
+        return SplitMath.navLayout(a, b);
     }
 
     static boolean isCarPlayLayout(List<ComponentName> apps) { return apps.size() == 3 && isCarPlay(apps.get(1)); }

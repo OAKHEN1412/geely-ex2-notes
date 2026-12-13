@@ -64,6 +64,13 @@ final class VoiceAssistant {
     private static Runnable sWatchdog, sDismiss;
     private static int sFinalState = VoiceMascot.DONE;
 
+    // ---- คุยต่อ (VoiceChat): Claude ถามกลับ → พูดจบแล้วเปิดไมค์ฟังต่อ ----
+    /** บริบทบทสนทนากับ Claude (หมดอายุหลังเงียบ 2 นาที) */
+    private static final VoiceChat.Session sChat = new VoiceChat.Session();
+    private static boolean sFollow, sSpoke;                 // main thread: รอบฟังนี้เป็นรอบต่อเนื่อง / ผู้ใช้เริ่มพูดแล้ว
+    private static volatile boolean sFollowPending;         // รอบนี้ Claude ถามกลับ → พูดจบแล้วฟังต่อ
+    private static volatile int sRounds;                    // จำนวนรอบที่ Claude ตอบในสายนี้ (รีเซ็ตเมื่อกดปุ่มใหม่)
+
     private static TextToSpeech sTts;
     private static boolean sTtsReady, sTtsLoading;
     private static boolean sFocusHeld;
@@ -85,7 +92,7 @@ final class VoiceAssistant {
         main().post(new Runnable() {
             public void run() {
                 sApp = app;
-                if (sPhase != IDLE) cancel(); else begin();
+                if (sPhase != IDLE) cancel(); else begin(false);
             }
         });
     }
@@ -94,16 +101,18 @@ final class VoiceAssistant {
     static void restart(Context ctx) {
         final Context app = ctx.getApplicationContext();
         main().post(new Runnable() {
-            public void run() { sApp = app; cancel(); begin(); }
+            public void run() { sApp = app; cancel(); begin(false); }
         });
     }
 
-    private static void begin() {
+    private static void begin(boolean follow) {
         final Context app = sApp;
         sPhase = LISTEN;
         final int gen = ++sGen;
+        sFollow = follow; sSpoke = false; sFollowPending = false;
+        if (!follow) sRounds = 0;
         show(app);
-        setUi(VoiceMascot.LISTENING, "", "กำลังฟัง…");
+        setUi(VoiceMascot.LISTENING, "", follow ? "ฟังอยู่… (พูด “พอ” เพื่อจบ)" : "กำลังฟัง…");
         warmTts(app);
         warmApps(app);
         ClaudeCode.warm(app);   // ปลุก Termux ระหว่างผู้ใช้พูด
@@ -132,7 +141,7 @@ final class VoiceAssistant {
                     .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
                     .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, app.getPackageName());
             sRec.startListening(i);
-            arm(20000, gen);
+            arm(follow ? VoiceChat.LISTEN_SILENCE_MS : 20000, gen);   // คุยต่อ: เงียบ 6 วิ = จบ (เริ่มพูดแล้วค่อยขยายเป็น 20 วิ)
         } catch (Throwable t) {
             Log.w(TAG, "เริ่มฟังไม่ได้", t);
             finish(gen, VoiceMascot.ERROR, "เปิดตัวฟังเสียงไม่ได้");
@@ -143,6 +152,7 @@ final class VoiceAssistant {
     static void cancel() {
         sGen++;
         sPhase = IDLE;
+        sFollow = false; sFollowPending = false;
         main().removeCallbacks(sWatchdog != null ? sWatchdog : NOOP);
         main().removeCallbacks(sDismiss != null ? sDismiss : NOOP);
         killRecognizer();
@@ -177,7 +187,10 @@ final class VoiceAssistant {
 
     private static void scheduleDismiss(final int gen, long ms) {
         main().removeCallbacks(sDismiss != null ? sDismiss : NOOP);
-        sDismiss = new Runnable() { public void run() { if (gen == sGen && sPhase != IDLE) cancel(); } };
+        sDismiss = new Runnable() { public void run() {
+            if (gen != sGen || sPhase == IDLE) return;
+            if (sFollowPending && sPhase == FINISHED) listenAgain(); else cancel();   // Claude ถามกลับ → ฟังต่อแทนปิด
+        } };
         main().postDelayed(sDismiss, ms);
     }
 
@@ -185,7 +198,9 @@ final class VoiceAssistant {
         main().removeCallbacks(sWatchdog != null ? sWatchdog : NOOP);
         sWatchdog = new Runnable() {
             public void run() {
-                if (gen == sGen && (sPhase == LISTEN || sPhase == THINK)) finish(gen, VoiceMascot.ERROR, "หมดเวลา ลองกดใหม่นะ");
+                if (gen != sGen) return;
+                if (sFollow && sPhase == LISTEN) { Log.i(TAG, "คุยต่อ: เงียบ → จบ"); cancel(); return; }   // ไม่มีใครตอบ = จบเงียบ ๆ
+                if (sPhase == LISTEN || sPhase == THINK) finish(gen, VoiceMascot.ERROR, "หมดเวลา ลองกดใหม่นะ");
             }
         };
         main().postDelayed(sWatchdog, ms);
@@ -198,7 +213,8 @@ final class VoiceAssistant {
         private boolean live() { return gen == sGen && sPhase == LISTEN; }
 
         public void onReadyForSpeech(Bundle p) {}
-        public void onBeginningOfSpeech() {}
+        public void onBeginningOfSpeech() { spoke(); }
+        private void spoke() { if (live() && sFollow && !sSpoke) { sSpoke = true; arm(20000, gen); } }   // เริ่มพูดแล้ว = ขยายเวลารอ
         public void onBufferReceived(byte[] b) {}
         public void onEndOfSpeech() {}
         public void onEvent(int t, Bundle p) {}
@@ -207,7 +223,7 @@ final class VoiceAssistant {
         public void onPartialResults(Bundle b) {
             if (!live()) return;
             String s = first(b);
-            if (s != null) setUi(VoiceMascot.LISTENING, s, null);
+            if (s != null) { spoke(); setUi(VoiceMascot.LISTENING, s, null); }
         }
 
         public void onResults(Bundle b) {
@@ -220,6 +236,7 @@ final class VoiceAssistant {
         public void onError(int e) {
             if (!live()) return;
             Log.w(TAG, "SpeechRecognizer error " + e);
+            if (sFollow && (e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) { cancel(); return; }   // คุยต่อแต่เงียบ = จบเงียบ ๆ
             if (e == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) askPermission(sApp);
             finish(gen, VoiceMascot.ERROR, errMessage(e));
         }
@@ -272,6 +289,16 @@ final class VoiceAssistant {
 
     // ---------- คิด + ทำ (เธรดเบื้องหลัง) ----------
     private static void think(final int gen, final String heard) {
+        final boolean follow = sFollow;   // รอบต่อเนื่อง: ไม่ผ่านตัวจับคีย์เวิร์ดในเครื่อง ส่งให้ Claude พร้อมบริบทเดิมเลย
+        sFollow = false; sFollowPending = false;
+        if (follow && VoiceChat.isEnd(heard)) {   // พอ/จบ/ไม่เป็นไร/โอเคแค่นี้
+            sChat.reset();
+            sPhase = THINK;
+            killRecognizer();
+            abandonFocus();
+            finish(gen, VoiceMascot.DONE, "โอเค");
+            return;
+        }
         sPhase = THINK;
         killRecognizer();
         abandonFocus();
@@ -283,7 +310,8 @@ final class VoiceAssistant {
                 try {
                     long t0 = android.os.SystemClock.elapsedRealtime();
                     final VoiceIntent v0 = VoiceIntent.parse(heard);
-                    boolean matched = v0.kind != VoiceIntent.Kind.UNKNOWN;
+                    boolean matched = !follow && v0.kind != VoiceIntent.Kind.UNKNOWN;
+                    final boolean[] askBack = {false};
                     List<VoiceRoute.Route> plan = VoiceRoute.plan(heard, matched, v0.kind.name(), ClaudeCode.ready(app), ClaudeAgent.enabled(app), VoiceLlm.available(app));
                     Log.i(TAG, "intent = " + v0 + " · route " + plan);
                     final boolean[] aiFailed = {false};
@@ -299,8 +327,12 @@ final class VoiceAssistant {
                                     return new VoiceRoute.Out(true, null);
                                 case CLAUDE: {
                                     main().post(new Runnable() { public void run() { if (gen == sGen && sPhase == THINK) setUi(VoiceMascot.THINKING, null, "Claude กำลังทำ…"); } });
-                                    ClaudeCode.Res cc = ClaudeCode.askSync(app, heard, VoiceRoute.CLAUDE_TIMEOUT_MS + 3000);
+                                    ClaudeCode.Res cc = ClaudeCode.askSync(app, heard, VoiceRoute.CLAUDE_TIMEOUT_MS + 3000, sChat);
                                     if (cc.error != null) { Log.w(TAG, "Claude Code ล้ม → สำรอง: " + cc.error); aiFailed[0] = true; return null; }
+                                    sChat.add(heard, cc.text, cc.sessionId, System.currentTimeMillis());
+                                    sRounds++;
+                                    askBack[0] = VoiceChat.listenAgain(cc.ask, sRounds);
+                                    Log.i(TAG, "Claude ตอบ ask=" + cc.ask + " รอบ " + sRounds + " → " + (askBack[0] ? "ฟังต่อ" : "จบ"));
                                     String t = VoiceRoute.speakable(cc.text);
                                     return new VoiceRoute.Out(true, t.isEmpty() ? "เรียบร้อย" : t);
                                 }
@@ -326,6 +358,7 @@ final class VoiceAssistant {
                     }, VoiceRoute.CLAUDE_TIMEOUT_MS);
                     Log.i(ClaudeCode.TAG, "voice total " + (android.os.SystemClock.elapsedRealtime() - t0) + "ms route=" + res.route + " tried=" + res.tried);
                     Log.i(TAG, "ตอบ via " + res.route + " → " + res.out);
+                    sFollowPending = res.route == VoiceRoute.Route.CLAUDE && askBack[0] && res.out.text != null;   // คำสั่งในเครื่องที่ทำสำเร็จ = ไม่ฟังต่อ
                     if (res.out.text != null) say(gen, res.out.ok, res.out.text);
                 } catch (Throwable t) {
                     Log.w(TAG, "execute", t);
@@ -606,6 +639,7 @@ final class VoiceAssistant {
     // ---------- เสียงพูด (TTS) ----------
     private static void warmTts(final Context app) {
         if (sTtsLoading) return;
+        sTtsApp = app.getApplicationContext();
         if (sTts != null) { if (!sTtsReady) useThai(); return; }
         sTtsLoading = true;
         sTts = new TextToSpeech(app, new TextToSpeech.OnInitListener() {
@@ -631,6 +665,64 @@ final class VoiceAssistant {
             public void onError(String id) { spoken(id); }
             public void onStop(String id, boolean interrupted) { spoken(id); }
         });
+        applyVoice();
+        if (sPendingSpeak != null) {
+            String t = sPendingSpeak; sPendingSpeak = null;
+            try { sTts.speak(t, TextToSpeech.QUEUE_FLUSH, null, "preview"); } catch (Throwable e) { Log.w(TAG, "TTS pending", e); }
+        }
+    }
+
+    // ---------- เลือกเสียง (pref tts_voice = ชื่อ Voice, tts_pitch = 0.5..2.0) ----------
+    static final String K_TTS_VOICE = "tts_voice", K_TTS_PITCH = "tts_pitch";
+    private static Context sTtsApp;
+    private static String sPendingSpeak;
+
+    /** log เสียงไทยทั้งหมด แล้วใช้เสียง/pitch ตาม pref (ไม่มี/หาไม่เจอ = ค่าเริ่มต้นของเอนจิน) */
+    private static void applyVoice() {
+        if (sTts == null || !sTtsReady || sTtsApp == null) return;
+        String want = Prefs.of(sTtsApp).getString(K_TTS_VOICE, "");
+        float pitch = Prefs.of(sTtsApp).getFloat(K_TTS_PITCH, 1.0f);
+        try {
+            java.util.Set<android.speech.tts.Voice> vs = sTts.getVoices();
+            android.speech.tts.Voice pick = null;
+            if (vs != null) for (android.speech.tts.Voice v : vs) {
+                if (v.getLocale() == null || !"th".equals(v.getLocale().getLanguage())) continue;
+                Log.i(TAG, "TTS voice: " + v.getName() + " net=" + v.isNetworkConnectionRequired()
+                        + " q=" + v.getQuality() + " feat=" + v.getFeatures());
+                if (v.getName().equals(want)) pick = v;
+            }
+            if (pick != null) Log.i(TAG, "TTS ใช้เสียง " + pick.getName() + " → " + sTts.setVoice(pick));
+            else if (!want.isEmpty()) Log.w(TAG, "TTS ไม่พบเสียง " + want + " → ใช้ค่าเริ่มต้น");
+        } catch (Throwable t) { Log.w(TAG, "TTS voices", t); }
+        sTts.setPitch(Math.max(0.5f, Math.min(2.0f, pitch)));
+    }
+
+    /** เสียงที่เลือกได้ในหน้า OAKHEN (ชื่อ Voice ของ Google TTS, ป้าย) — "" = ค่าเริ่มต้นของเอนจิน */
+    static final String[] VOICES = { "th-th-x-thd-network", "th-th-x-thc-network" };
+    static final String[] VOICE_LABELS = { "เสียง 1 (ผู้ชาย)", "เสียง 2 (เสียงเดิม)" };
+
+    static String voicePref(Context app) { return Prefs.of(app).getString(K_TTS_VOICE, ""); }
+
+    /** พูดข้อความทดลองทันที (ไม่ผ่าน Claude) — ถ้า TTS ยังไม่พร้อม จะเตรียมไว้ แล้วพูดเมื่อกดครั้งถัดไป */
+    static void preview(Context app, final String text) {
+        final Context a = app.getApplicationContext();
+        main().post(new Runnable() { public void run() {
+            warmTts(a);
+            if (sTtsReady && sTts != null) {
+                applyVoice();
+                try { sTts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "preview"); } catch (Throwable t) { Log.w(TAG, "TTS preview", t); }
+            } else sPendingSpeak = text;   // TTS กำลังเปิด → พูดทันทีที่พร้อม (useThai)
+        } });
+    }
+
+    /** ตั้งเสียง/pitch (null = ไม่เปลี่ยน) แล้วใช้ทันที · debug: VhalProbe --es ttsvoice NAME --es ttspitch 0.8 */
+    static void setVoicePref(Context app, String voice, String pitch) {
+        android.content.SharedPreferences.Editor e = Prefs.of(app).edit();
+        if (voice != null) e.putString(K_TTS_VOICE, voice.trim());
+        if (pitch != null) try { e.putFloat(K_TTS_PITCH, Float.parseFloat(pitch.trim())); } catch (NumberFormatException ignored) {}
+        e.apply();
+        final Context a = app.getApplicationContext();
+        main().post(new Runnable() { public void run() { warmTts(a); applyVoice(); } });
     }
 
     /** พูดจบ (เธรดไหนก็ได้) → การ์ตูนกลับท่าผลลัพธ์ แล้วนับ 3 วิ */
@@ -639,9 +731,24 @@ final class VoiceAssistant {
             public void run() {
                 if (sPhase != FINISHED || !("v" + sGen).equals(id)) return;
                 if (sMascot != null) sMascot.setState(sFinalState);
-                scheduleDismiss(sGen, 3000);
+                scheduleDismiss(sGen, sFollowPending ? 300 : 3000);   // ถามกลับ → ฟังต่อทันทีที่พูดจบ
             }
         });
+    }
+
+    /** พูดคำถามจบแล้ว → มีเสียง "ตื๊ด" + เปิดไมค์ฟังต่อ (main thread) */
+    private static void listenAgain() {
+        if (!sFollowPending || sPhase != FINISHED || sApp == null) { cancel(); return; }
+        sFollowPending = false;
+        final int g = sGen;
+        try {
+            final android.media.ToneGenerator tg = new android.media.ToneGenerator(AudioManager.STREAM_MUSIC, 80);
+            tg.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 140);
+            main().postDelayed(new Runnable() { public void run() { try { tg.release(); } catch (Throwable ignored) {} } }, 400);
+        } catch (Throwable t) { Log.w(TAG, "beep", t); }
+        main().postDelayed(new Runnable() {
+            public void run() { if (g == sGen && sPhase == FINISHED) begin(true); }   // รอเสียงตื๊ดจบก่อน ไม่งั้นไมค์จะอัดเข้าไป
+        }, 380);
     }
 
     // ---------- audio focus: เพลงที่เล่นอยู่พักระหว่างฟัง (ไม่งั้นไมค์ได้ยินเพลง) ----------

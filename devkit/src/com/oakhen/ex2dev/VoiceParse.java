@@ -169,6 +169,7 @@ final class VoiceParse {
     };
 
     static String alias(String spoken) {
+        if (AppName.canon(spoken) != null) return AppName.MAPS;
         String s = norm(spoken).replace(" ", "");
         for (String[] a : ALIAS) if (s.contains(a[0])) return a[1];
         return norm(spoken);
@@ -176,9 +177,11 @@ final class VoiceParse {
 
     /** คะแนนความเหมือนชื่อแอป (0 = ไม่ใช่) — ใช้ label + แพ็กเกจ */
     static int score(String spoken, String label, String pkg) {
+        if (AppName.blocked(pkg) || AppName.bareGoogle(spoken)) return 0;   // แอป Google ห้ามเปิดด้วยคำสั่ง
         String want = alias(spoken).replace(" ", "");
         String l = norm(label).replace(" ", ""), p = pkg.toLowerCase(Locale.US);
         if (want.isEmpty()) return 0;
+        if (AppName.MAPS.equals(want) && AppName.isGoogleMaps(pkg)) return 101;
         if (l.equals(want)) return 100;
         if (l.startsWith(want)) return 80;
         if (l.contains(want)) return 60;
