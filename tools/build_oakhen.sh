@@ -149,11 +149,12 @@ inj='''        <service android:name="com.oakhen.ex2dev.DevService" android:expo
 if 'android.permission.DEVICE_POWER' not in s:
     s=s.replace('<uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"/>',
                 '<uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"/>\n    <uses-permission android:name="android.permission.DEVICE_POWER"/>', 1)
-# วางแผนทริป (TripPlanner): OSRM สาธารณะรับ TLS ที่ Android 9 ไม่มี → อนุญาต HTTP เฉพาะโดเมนนี้ (ส่งแค่พิกัดต้น/ปลาย) ที่เหลือ HTTPS ตามเดิม
+# 127.0.0.1 = ccd (Claude Code ค้างใน Termux, Ccd.java) · วางแผนทริป (TripPlanner): OSRM สาธารณะรับ TLS ที่ Android 9 ไม่มี → อนุญาต HTTP เฉพาะโดเมนนี้ (ส่งแค่พิกัดต้น/ปลาย) ที่เหลือ HTTPS ตามเดิม
 io.open(w+"/res/xml/ex2_net.xml","w",encoding="utf-8").write('''<?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
     <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="false">router.project-osrm.org</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
     </domain-config>
 </network-security-config>
 ''')

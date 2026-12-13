@@ -167,15 +167,18 @@ final class ClaudeCode {
 
     static Res prompt(Context app, String text, boolean voice, long timeoutMs, String resumeId) {
         long t0 = SystemClock.elapsedRealtime();
-        TermuxRun.Result r = TermuxRun.run(app, command(voice, resumeId), text, timeoutMs);
+        // เสียง: ถาม Claude Code ที่เปิดค้างไว้ (ccd) ก่อน — ไม่ต้องรอ claude เริ่มใหม่ · ต่อไม่ได้ = ทางเดิม (RUN_COMMAND)
+        String ccdOut = voice ? Ccd.ask(app, text, timeoutMs) : null;
+        TermuxRun.Result r = ccdOut != null ? null : TermuxRun.run(app, command(voice, resumeId), text, timeoutMs);
         long t1 = SystemClock.elapsedRealtime();
         Res res = new Res();
         res.totalMs = t1 - t0;
-        java.util.regex.Matcher cm = java.util.regex.Pattern.compile("ccms=(\\d+)").matcher(r.err == null ? "" : r.err);
+        java.util.regex.Matcher cm = java.util.regex.Pattern.compile("ccms=(\\d+)").matcher(r == null || r.err == null ? "" : r.err);
         res.claudeMs = cm.find() ? Long.parseLong(cm.group(1)) : -1;
-        if (r.fail != null) { res.error = r.fail; logTime(res, "FAIL " + r.fail); return res; }
+        if (r != null && r.fail != null) { res.error = r.fail; logTime(res, "FAIL " + r.fail); return res; }
         try {
-            String out = r.out.trim();
+            String out = (ccdOut != null ? ccdOut : r.out).trim();
+            if (ccdOut != null) Log.i(TAG, "via ccd (Claude Code ค้างไว้)");
             JSONObject j = new JSONObject(out.substring(out.indexOf('{')));
             res.text = j.optString("result", "").trim();
             res.sessionId = j.optString("session_id", null);
@@ -185,7 +188,7 @@ final class ClaudeCode {
             res.turns = j.optInt("num_turns", 0);
             if (j.optBoolean("is_error")) res.error = res.text.isEmpty() ? "Claude Code ผิดพลาด" : res.text;
         } catch (Throwable t) {
-            res.error = r.exit == 124 || r.exit == 137 ? "Claude Code ช้าเกินไป" : "อ่านผล Claude Code ไม่ได้ (exit " + r.exit + ") " + (r.err.length() > 200 ? r.err.substring(0, 200) : r.err);
+            res.error = r == null ? "อ่านผล ccd ไม่ได้" : r.exit == 124 || r.exit == 137 ? "Claude Code ช้าเกินไป" : "อ่านผล Claude Code ไม่ได้ (exit " + r.exit + ") " + (r.err.length() > 200 ? r.err.substring(0, 200) : r.err);
         }
         logTime(res, res.error != null ? "ERR " + res.error : res.text);
         return res;
@@ -218,6 +221,7 @@ final class ClaudeCode {
                     Log.i(TAG, "re-setup ex2 " + ver + " → " + (s.ok() ? "ok" : s.toString()));
                     if (s.ok()) Prefs.of(app).edit().putString(K_SETUP_VER, ver).apply();
                 }
+                if (Ccd.ensure(app)) { Log.i(TAG, "warm: ccd พร้อม " + (SystemClock.elapsedRealtime() - t) + "ms"); return; }
                 TermuxRun.Result r = TermuxRun.run(app, "cd ~/ex2 && timeout 20 claude --version", null, 25000);
                 Log.i(TAG, "warm " + (SystemClock.elapsedRealtime() - t) + "ms → " + (r.ok() ? r.out.trim() : r.toString()));
             }

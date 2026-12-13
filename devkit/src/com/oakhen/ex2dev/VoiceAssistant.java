@@ -175,7 +175,7 @@ final class VoiceAssistant {
         if (sTtsReady && sTts != null) {
             try {
                 sMascot.setState(VoiceMascot.SPEAKING);
-                sTts.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "v" + gen);
+                sSpeakReqAt = android.os.SystemClock.elapsedRealtime(); sTts.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "v" + gen);
                 scheduleDismiss(gen, 3000 + Math.min(12000, reply.length() * 180L));   // กันกรณี onDone ไม่มา · ถ้ามาจะนับ 3 วิใหม่
                 return;
             } catch (Throwable t) { Log.w(TAG, "TTS speak", t); }
@@ -660,28 +660,33 @@ final class VoiceAssistant {
         sTtsReady = r >= TextToSpeech.LANG_AVAILABLE;
         if (!sTtsReady) { Log.w(TAG, "TTS ไม่มีเสียงไทย (setLanguage=" + r + ") → ไม่พูด แสดงแต่ข้อความ"); return; }
         sTts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-            public void onStart(String id) {}
+            public void onStart(String id) { Log.i(TAG, "TTS เริ่มพูด " + (sSpeakReqAt > 0 ? (android.os.SystemClock.elapsedRealtime() - sSpeakReqAt) + "ms หลังสั่ง" : "")); }
             public void onDone(String id) { spoken(id); }
             public void onError(String id) { spoken(id); }
             public void onStop(String id, boolean interrupted) { spoken(id); }
         });
+        sAppliedKey = null;   // เอนจินเพิ่งเปิดใหม่ → ตั้งเสียงใหม่
         applyVoice();
         if (sPendingSpeak != null) {
             String t = sPendingSpeak; sPendingSpeak = null;
-            try { sTts.speak(t, TextToSpeech.QUEUE_FLUSH, null, "preview"); } catch (Throwable e) { Log.w(TAG, "TTS pending", e); }
+            try { sSpeakReqAt = android.os.SystemClock.elapsedRealtime(); sTts.speak(t, TextToSpeech.QUEUE_FLUSH, null, "preview"); } catch (Throwable e) { Log.w(TAG, "TTS pending", e); }
         }
     }
 
     // ---------- เลือกเสียง (pref tts_voice = ชื่อ Voice, tts_pitch = 0.5..2.0) ----------
     static final String K_TTS_VOICE = "tts_voice", K_TTS_PITCH = "tts_pitch";
     private static Context sTtsApp;
-    private static String sPendingSpeak;
+    private static String sPendingSpeak, sAppliedKey;
+    static volatile long sSpeakReqAt;
 
     /** log เสียงไทยทั้งหมด แล้วใช้เสียง/pitch ตาม pref (ไม่มี/หาไม่เจอ = ค่าเริ่มต้นของเอนจิน) */
     private static void applyVoice() {
         if (sTts == null || !sTtsReady || sTtsApp == null) return;
         String want = Prefs.of(sTtsApp).getString(K_TTS_VOICE, "");
         float pitch = Prefs.of(sTtsApp).getFloat(K_TTS_PITCH, 1.0f);
+        String key = want + "|" + pitch;
+        if (key.equals(sAppliedKey)) return;   // ตั้งแล้ว — getVoices/setVoice กินเวลา ~0.7 วิ ไม่ทำซ้ำทุกครั้งที่พูด
+        sAppliedKey = key;
         try {
             java.util.Set<android.speech.tts.Voice> vs = sTts.getVoices();
             android.speech.tts.Voice pick = null;
@@ -710,7 +715,7 @@ final class VoiceAssistant {
             warmTts(a);
             if (sTtsReady && sTts != null) {
                 applyVoice();
-                try { sTts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "preview"); } catch (Throwable t) { Log.w(TAG, "TTS preview", t); }
+                try { sSpeakReqAt = android.os.SystemClock.elapsedRealtime(); sTts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "preview"); } catch (Throwable t) { Log.w(TAG, "TTS preview", t); }
             } else sPendingSpeak = text;   // TTS กำลังเปิด → พูดทันทีที่พร้อม (useThai)
         } });
     }
