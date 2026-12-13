@@ -354,9 +354,10 @@ final class Notify {
         if (sCharge == null) sCharge = ChargeDetect.load(Prefs.of(app).getString(K_CHARGE_STATE, ""));
         int target = target(app);
         int ev = sCharge.onSample(now, soc, gear, target);
-        // lastAt (ฟิลด์สุดท้ายของ save()) เปลี่ยนทุกนาที แต่ไม่มีใครอ่าน → เขียน prefs เฉพาะเมื่อฟิลด์อื่นเปลี่ยน (เดิม rewrite XML ทั้งก้อนทุกนาที)
+        // lastAt, lastSoc (2 ฟิลด์ท้ายของ save()) เปลี่ยนทุกนาที → เขียน prefs เฉพาะเมื่อฟิลด์อื่นเปลี่ยน (เดิม rewrite XML ทั้งก้อนทุกนาที)
         String cs = sCharge.save();
         int cut = cs.lastIndexOf(',');
+        cut = cut < 0 ? -1 : cs.lastIndexOf(',', cut - 1);
         String ck = cut < 0 ? cs : cs.substring(0, cut);
         if (ev != ChargeDetect.NONE || !ck.equals(sChargeKey)) {
             Prefs.of(app).edit().putString(K_CHARGE_STATE, cs).apply();
@@ -368,6 +369,10 @@ final class Notify {
         if (ev == ChargeDetect.STARTED) {
             send(app, String.format(Locale.US, "🔌 ตรวจพบการชาร์จ · แบต %.0f%% → %.0f%%%s\n(ประเมินจากแบตที่เพิ่มขึ้นตอนจอด P)",
                     sCharge.startSoc, soc, target < 100 ? " · เป้า " + target + "%" : ""));
+        } else if (ev == ChargeDetect.SLEPT) {
+            String t = sCharge.sleptTo >= 99.5 ? " · เต็มแล้ว" : target < 100 && sCharge.sleptTo >= target ? " · ถึงเป้า " + target + "%" : "";
+            send(app, String.format(Locale.US, "🔌 ชาร์จระหว่างจอหลับ %.0f%% → %.0f%% (+%.0f%% · ~%.1f kWh)%s\n(ประเมินจากแบตที่เพิ่มขึ้น ตอนจอหลับไม่มีตัวอย่าง)",
+                    sCharge.sleptFrom, sCharge.sleptTo, sCharge.sleptTo - sCharge.sleptFrom, (sCharge.sleptTo - sCharge.sleptFrom) / 100.0 * cap, t));
         } else if (ev == ChargeDetect.TARGET) {
             Double range = num(app, WebDash.RANGE);
             send(app, String.format(Locale.US, "🔋 ชาร์จถึงเป้า %d%% แล้ว (ตอนนี้ %.0f%%)%s", target, soc,

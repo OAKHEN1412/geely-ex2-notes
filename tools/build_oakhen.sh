@@ -171,6 +171,8 @@ if 'com.oakhen.ex2dev.NavFeed' not in s:   # อ่านนำทาง Google 
     s=s.replace('    </application>', '        <service android:name="com.oakhen.ex2dev.NavFeed" android:exported="true" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"><intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter></service>\n    </application>', 1)
 if 'com.oakhen.ex2dev.PetModeActivity' not in s:   # โหมดสัตว์เลี้ยง หน้าจอเต็ม
     s=s.replace('    </application>', '        <activity android:name="com.oakhen.ex2dev.PetModeActivity" android:exported="false" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" android:launchMode="singleTask" android:excludeFromRecents="true"/>\n    </application>', 1)
+if 'com.oakhen.ex2dev.ParkRadarActivity' not in s:   # จอเรดาร์จอดรถ (ทดสอบ · ในแอปเท่านั้น ปิดตัวเองเมื่อเกียร์ R)
+    s=s.replace('    </application>', '        <activity android:name="com.oakhen.ex2dev.ParkRadarActivity" android:exported="true" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" android:launchMode="singleTask" android:excludeFromRecents="true"/>\n    </application>', 1)
 # ผู้ช่วยสั่งเสียง: ไมค์ (ขอตอนรันไทม์ผ่าน VoicePermActivity หรือ pm grant) + เน็ต (SpeechRecognizer ของ Google / LLM)
 for perm in ('android.permission.RECORD_AUDIO','android.permission.INTERNET'):
     if 'name="'+perm+'"' not in s:

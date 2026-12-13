@@ -20,10 +20,36 @@ public class DevService extends Service {
     static final String TAG = "EX2Dev";
     static final String CH = "ex2dev";
     private boolean started = false;
+    private volatile boolean waitingUnlock = false;
+
+    private boolean userUnlocked() {
+        try {
+            android.os.UserManager um = (android.os.UserManager) getSystemService(USER_SERVICE);
+            return um == null || um.isUserUnlocked();
+        } catch (Throwable t) { return true; }
+    }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         startForegroundSafe();
+        // directBootAware: ตอนบูตอาจถูกสตาร์ทก่อนผู้ใช้ปลดล็อก → SharedPreferences (CE storage) ยังใช้ไม่ได้ = crash (เห็น 13 ธ.ค. 00:41)
+        // → รอ ACTION_USER_UNLOCKED แล้วค่อยเริ่มระบบย่อย
+        if (!started && !userUnlocked()) {
+            if (!waitingUnlock) {
+                waitingUnlock = true;
+                try {
+                    getApplicationContext().registerReceiver(new android.content.BroadcastReceiver() {
+                        @Override public void onReceive(android.content.Context c, Intent i) {
+                            try { c.unregisterReceiver(this); } catch (Throwable ignored) {}
+                            waitingUnlock = false;
+                            onStartCommand(null, 0, 0);
+                        }
+                    }, new android.content.IntentFilter(Intent.ACTION_USER_UNLOCKED));
+                } catch (Throwable t) { Log.e(TAG, "wait unlock", t); waitingUnlock = false; }
+                Log.i(TAG, "user ยังไม่ปลดล็อก → รอ USER_UNLOCKED");
+            }
+            return START_STICKY;
+        }
         if (!started) {
             started = true;
             final android.content.Context app = getApplicationContext();

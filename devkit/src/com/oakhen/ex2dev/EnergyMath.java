@@ -22,6 +22,15 @@ final class EnergyMath {
     static final double DEFAULT_WHKM = 130;               // ไม่มีข้อมูลเลย — EX2 ขับจริงทั่วไปราว 120–150 Wh/km
     static final double AC_KW_AT_24 = 1.0;                // กำลังแอร์เฉลี่ยโดยประมาณที่ตั้ง 24 °C
 
+    /** ความจุแบตที่ใช้งานได้ตั้งด้วยปุ่ม −/+: ขั้น 0.5 kWh ในช่วง CAP_MIN..CAP_MAX (dir 0 = แค่บีบเข้าขอบเขต ไม่ปัดค่า เช่น 39.4 ยังเป็น 39.4) */
+    static final float CAP_MIN = 20f, CAP_MAX = 100f, CAP_STEP = 0.5f;
+
+    static float stepCapacity(float cur, int dir) {
+        if (Float.isNaN(cur) || Float.isInfinite(cur)) cur = 39.4f;
+        float v = dir == 0 ? cur : Math.round(cur / CAP_STEP) * CAP_STEP + dir * CAP_STEP;
+        return Math.max(CAP_MIN, Math.min(CAP_MAX, v));
+    }
+
     static final class Sample {
         long t;                                           // ms
         double odo = Double.NaN, soc = Double.NaN, kmh = Double.NaN, range = Double.NaN, temp = Double.NaN;

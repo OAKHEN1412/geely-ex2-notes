@@ -27,7 +27,8 @@ final class EnergyLog {
     static final long KEEP_MS = 30L * 24 * 3600 * 1000, COMPACT_EVERY_MS = 6L * 3600 * 1000;
     static final long MAX_BYTES = 1800000;
 
-    private static long sLastWrite, sLastCompact;
+    private static long sLastWrite, sLastCompact, sGen;
+    private static final EnergyTail sTail = new EnergyTail();   // อ่านเฉพาะส่วนที่ต่อท้ายมา (sGen เปลี่ยนเมื่อ compact เขียนไฟล์ทับ)
     private static double sLastSoc = Double.NaN;
     private static boolean sLastActive, sTailChecked;
 
@@ -122,28 +123,14 @@ final class EnergyLog {
                 o.getFD().sync();
             } finally { o.close(); }
             if (!tmp.renameTo(f)) Log.w(TAG, "rename failed");
+            sGen++;
             Log.i(TAG, "ตัดบันทึกพลังงาน เหลือ " + (keep.size() - from) + " แถว");
         } catch (Throwable t) { Log.w(TAG, "compact", t); }
     }
 
     /** ตัวอย่างตั้งแต่ sinceMs (เรียงตามเวลา) · บรรทัดเสียถูกข้าม */
     static synchronized List<EnergyMath.Sample> read(Context c, long sinceMs) {
-        List<EnergyMath.Sample> out = new ArrayList<EnergyMath.Sample>();
-        File f = file(c);
-        if (!f.exists()) return out;
-        try {
-            BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(f), "UTF-8"));
-            try {
-                String s;
-                long lastT = 0, future = System.currentTimeMillis() + 24 * 3600000L;
-                while ((s = r.readLine()) != null) {
-                    EnergyMath.Sample x = EnergyMath.Sample.parse(s);
-                    if (x == null || x.t < sinceMs || x.t > future || x.t < lastT) continue;   // นาฬิกาเพี้ยน/ถอยหลัง (ตั้งเวลาใหม่) = ข้าม
-                    out.add(x); lastT = x.t;
-                }
-            } finally { r.close(); }
-        } catch (Throwable t) { Log.w(TAG, "read", t); }
-        return out;
+        return sTail.read(file(c), sGen, sinceMs, System.currentTimeMillis(), KEEP_MS);   // แยกเฉพาะส่วนที่เพิ่มมาตั้งแต่ครั้งก่อน
     }
 
     static long sizeBytes(Context c) { File f = file(c); return f.exists() ? f.length() : 0; }

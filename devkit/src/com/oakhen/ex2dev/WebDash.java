@@ -434,6 +434,7 @@ final class WebDash {
         if (r.method.equals("GET") && p.equals("/api/live")) { json(out, 200, live()); return; }
         if (r.method.equals("GET") && p.equals("/api/trips")) { json(out, 200, trips()); return; }
         if (r.method.equals("GET") && p.equals("/api/energy")) { json(out, 200, EnergyApi.json(sApp)); return; }
+        if (r.method.equals("GET") && p.equals("/api/parkradar")) { json(out, 200, ParkRadarApi.json(sApp).toString()); return; }   // เรดาร์จอด 8 ตัว (อ่านอย่างเดียว)
         if (r.method.equals("GET") && p.equals("/trips.csv")) { csv(out); return; }
         if (p.startsWith("/api/evmap")) { evmap(r, p, out); return; }   // แผนที่ตู้ชาร์จสด (EvLive: EA สด + จุดคงที่)
         if (r.method.equals("POST") && p.equals("/api/hvac")) {

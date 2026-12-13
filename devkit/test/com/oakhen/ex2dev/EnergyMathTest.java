@@ -132,6 +132,17 @@ public class EnergyMathTest {
         // 7) กำลังแอร์ตามอุณหภูมิ
         check("แอร์ 18° กินกว่า 26°", EnergyMath.acKw(18) > EnergyMath.acKw(26) && EnergyMath.acKw(Double.NaN) == EnergyMath.AC_KW_AT_24, "");
 
+        // ปุ่ม −/+ ตั้งความจุ (EnergyPage)
+        check("cap ไม่แตะค่าเดิมถ้าไม่กด", EnergyMath.stepCapacity(39.4f, 0) == 39.4f, "39.4 → " + EnergyMath.stepCapacity(39.4f, 0));
+        check("cap + จากค่าที่ไม่ลงขั้น", EnergyMath.stepCapacity(39.4f, 1) == 40.0f, "39.4 + → " + EnergyMath.stepCapacity(39.4f, 1));
+        check("cap − จากค่าที่ไม่ลงขั้น", EnergyMath.stepCapacity(39.4f, -1) == 39.0f, "39.4 − → " + EnergyMath.stepCapacity(39.4f, -1));
+        check("cap ขั้น 0.5", EnergyMath.stepCapacity(40f, 1) == 40.5f && EnergyMath.stepCapacity(40f, -1) == 39.5f, "40 ± 0.5");
+        check("cap ไม่ต่ำกว่า min", EnergyMath.stepCapacity(20f, -1) == 20f && EnergyMath.stepCapacity(3f, 0) == 20f, "20 − = 20, 3 → 20");
+        check("cap ไม่เกิน max", EnergyMath.stepCapacity(100f, 1) == 100f && EnergyMath.stepCapacity(500f, 0) == 100f, "100 + = 100, 500 → 100");
+        check("cap ค่าเสีย (NaN) → 39.4", EnergyMath.stepCapacity(Float.NaN, 0) == 39.4f, "NaN → " + EnergyMath.stepCapacity(Float.NaN, 0));
+        boolean mono = true; float cx = EnergyMath.CAP_MIN;
+        for (int i = 0; i < 400; i++) { float cy = EnergyMath.stepCapacity(cx, 1); if (cy < cx) mono = false; cx = cy; }
+        check("cap กด + รัว ๆ จบที่ max", mono && cx == EnergyMath.CAP_MAX, "ได้ " + cx);
         System.out.println(fail == 0 ? "ผ่านทั้งหมด" : "ไม่ผ่าน " + fail + " ข้อ");
         System.exit(fail == 0 ? 0 : 1);
     }

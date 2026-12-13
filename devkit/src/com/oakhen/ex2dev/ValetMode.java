@@ -19,7 +19,7 @@ import java.security.SecureRandom;
  */
 final class ValetMode {
     static final String TAG = "EX2Valet";
-    static final String K_ON = "valet_on", K_HASH = "valet_pin_hash", K_SALT = "valet_pin_salt", K_SPEED = "valet_speed", K_REGEN = "valet_regen";
+    static final String K_ON = "valet_on", K_HASH = "valet_pin_hash", K_SALT = "valet_pin_salt", K_SPEED = "valet_speed", K_REGEN = "valet_regen", K_GUARD = "valet_pin_guard";
     static final int DEF_SPEED = 80, DEF_REGEN = 1;               // regen: 0 ต่ำ 1 กลาง 2 สูง · -1 = ไม่ล็อกรีเจน
     static final int[] REGEN_VALS = {Vhal.REGEN_LOW, Vhal.REGEN_MID, Vhal.REGEN_HIGH};
     static final String[] REGEN_NAMES = {"ต่ำ", "กลาง", "สูง"};
@@ -28,8 +28,9 @@ final class ValetMode {
 
     private static final SecureRandom RNG = new SecureRandom();
     private static boolean sTicking;
-    private static long sLastEnforce, sLastWarn, sLockUntil;
-    private static int sFails, sFixes;
+    private static long sLastEnforce, sLastWarn;
+    private static int sFixes;
+    private static PinGuard sGuard;   // โหลดจาก Prefs ครั้งแรกที่ใช้ — รอดทั้ง process restart/รีบูต
     private static volatile String sLive = "";
     private static ToneGenerator sTone;
 
@@ -60,19 +61,29 @@ final class ValetMode {
     /** ตรวจ PIN (นับครั้งผิด) */
     static synchronized boolean check(Context c, String pin) {
         long now = System.currentTimeMillis();
-        if (now < sLockUntil || !validPin(pin)) return false;
+        PinGuard g = guard(c);
+        if (g.locked(now) || !validPin(pin)) return false;
         SharedPreferences sp = Prefs.of(c);
         String want = sp.getString(K_HASH, "");
         boolean ok = want.length() == 64 && MessageDigest.isEqual(want.getBytes(), hash(sp.getString(K_SALT, ""), pin).getBytes());
-        if (ok) { sFails = 0; return true; }
-        if (++sFails >= MAX_FAILS) { sFails = 0; sLockUntil = now + LOCK_MS; Log.w(TAG, "PIN ผิดหลายครั้ง → ล็อก 60 วิ"); }
+        if (ok) { if (g.fails != 0) { g.onSuccess(); persist(c); } return true; }
+        if (g.onFail(now)) Log.w(TAG, "PIN ผิดหลายครั้ง → ล็อก 60 วิ");
+        persist(c);
         return false;
     }
 
+    /** เรียกหลัง check() (ที่โหลดตัวนับแล้ว) */
     static synchronized String lockedMsg() {
-        long w = sLockUntil - System.currentTimeMillis();
+        long w = sGuard == null ? 0 : sGuard.waitMs(System.currentTimeMillis());
         return w > 0 ? "ใส่ผิดหลายครั้ง รอ " + (w / 1000 + 1) + " วินาที" : "PIN ไม่ถูกต้อง";
     }
+
+    private static PinGuard guard(Context c) {
+        if (sGuard == null) sGuard = PinGuard.load(Prefs.of(c).getString(K_GUARD, ""), MAX_FAILS, LOCK_MS);
+        return sGuard;
+    }
+
+    private static void persist(Context c) { Prefs.of(c).edit().putString(K_GUARD, sGuard.save()).apply(); }
 
     private static String hash(String salt, String pin) {
         try { return hex(MessageDigest.getInstance("SHA-256").digest((salt + ":" + pin).getBytes("UTF-8"))); }

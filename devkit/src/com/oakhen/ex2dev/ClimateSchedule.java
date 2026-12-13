@@ -21,11 +21,12 @@ import java.util.Locale;
  * ตั้งเวลาเปิดแอร์ล่วงหน้า (สูงสุด 4 รายการ: เวลา, วันในสัปดาห์, อุณหภูมิ, พัดลม, นาที) → ClimateKeeper PRECOOL
  * ใช้ AlarmManager แบบ OnAlarmListener (API 24+) → ไม่ต้องมี receiver ใน manifest · ตั้งใหม่ทุกครั้งที่ DevService เริ่ม (หลังรีบูต)
  * และเมื่อเวลา/โซนเวลาเปลี่ยน (TimeKeeper ตั้งโซนไทยหลังบูต) หรือจอตื่น
- * ⚠️ จอรถหลับ/ไฟตัดตอนดับรถ → ปลุกทำงานเฉพาะตอนจอตื่นอยู่ตอนถึงเวลา · ถ้ามาถึงช้าเกิน 10 นาที (เพิ่งตื่น) = ข้าม ไม่เปิดแอร์ย้อนหลัง
+ * ⚠️ จอรถหลับ/ไฟตัดตอนดับรถ → ปลุกอาจพลาด · ตอนจอตื่น/บริการเริ่ม/ตั้งปลุกใหม่ เช็ก "รอบที่ถึงกำหนดแต่ยังไม่ได้ทำ" (ClimateDue)
+ * แล้วทำให้ ถ้าเลยมาไม่เกิน 10 นาที · เลยกว่านั้น = ข้าม ไม่เปิดแอร์ย้อนหลัง · เวลาที่จัดการล่าสุดเก็บใน K_DONE (กันทำซ้ำ)
  */
 final class ClimateSchedule {
     static final String TAG = ClimateKeeper.TAG;
-    static final String K_LIST = "clim_sched";
+    static final String K_LIST = "clim_sched", K_DONE = "clim_sched_done";
     static final int MAX = 4;
     static final long LATE_MS = 10 * 60 * 1000;
     static final String[] DAY_SHORT = {"อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"};   // บิต 0 = อาทิตย์ (Calendar.SUNDAY = 1)
@@ -117,7 +118,7 @@ final class ClimateSchedule {
     /** บันทึก (ตัดเกิน MAX) แล้วตั้งปลุกใหม่ */
     static void save(Context c, List<Item> list) {
         while (list.size() > MAX) list.remove(list.size() - 1);
-        Prefs.of(c).edit().putString(K_LIST, toJson(list).toString()).apply();
+        Prefs.of(c).edit().putString(K_LIST, toJson(list).toString()).putLong(K_DONE, System.currentTimeMillis()).apply();   // แก้ตารางไม่ให้ไปทำรอบที่ผ่านมาแล้วย้อนหลัง
         arm(c);
     }
 
@@ -144,6 +145,7 @@ final class ClimateSchedule {
         final Context app = ctx.getApplicationContext();
         if (Looper.myLooper() != Looper.getMainLooper()) { MAIN.post(() -> arm(app)); return; }
         registerTimeReceiver(app);
+        catchUp(app);
         AlarmManager am = (AlarmManager) app.getSystemService(Context.ALARM_SERVICE);
         if (am == null) return;
         if (sListener != null) { try { am.cancel(sListener); } catch (Throwable ignored) {} sListener = null; }
@@ -164,20 +166,46 @@ final class ClimateSchedule {
         } catch (Throwable t) { Log.e(TAG, "setExact", t); }
     }
 
+    /** เช็กรอบที่ถึงกำหนดแต่ยังไม่ได้ทำ (จอหลับตอนถึงเวลา/ปลุกพลาด) ภายใน LATE_MS แล้วทำให้ · ปลอดภัยที่จะเรียกซ้ำ (K_DONE กันซ้ำ) */
+    private static void catchUp(Context app) {
+        long now = System.currentTimeMillis();
+        long done = Prefs.of(app).getLong(K_DONE, 0);
+        if (done == 0 || done > now) done = now - LATE_MS;   // ครั้งแรก/นาฬิกาถอย → ดูย้อนไม่เกิน grace
+        List<Item> list = load(app);
+        int n = list.size();
+        int[] hs = new int[n], ms = new int[n], days = new int[n];
+        boolean[] on = new boolean[n];
+        for (int i = 0; i < n; i++) { Item it = list.get(i); hs[i] = it.h; ms[i] = it.m; days[i] = it.days; on[i] = it.on; }
+        int[] idx = {-1};
+        long t = ClimateDue.missed(hs, ms, days, on, done, now, LATE_MS, idx);
+        Prefs.of(app).edit().putLong(K_DONE, now).apply();
+        if (t == 0 || idx[0] < 0) return;
+        Log.i(TAG, "ตารางแอร์ " + list.get(idx[0]).timeText() + " ถึงกำหนดไปแล้ว " + (now - t) / 1000 + " วิ (จอหลับ/ปลุกพลาด) → ทำย้อนหลัง");
+        run(app, list.get(idx[0]));
+    }
+
+    private static void run(final Context app, final Item item) {
+        final String why = "ตามเวลา " + item.timeText();
+        Vhal.thread().post(() -> {
+            Integer g = Vhal.getInt(app, TripLog.GEAR, TripLog.GLOBAL);
+            if (g != null && g != 0 && g != ClimateKeeper.GEAR_P) { android.util.Log.i(ClimateKeeper.TAG, "ตารางแอร์ " + item.timeText() + " ข้าม — กำลังขับ (เกียร์ " + g + ")"); return; }
+            String r = ClimateKeeper.start(app, ClimateKeeper.MODE_PRECOOL, item.temp, item.fan, item.min, why);
+            if (r.startsWith("⚠️")) ClimateKeeper.onEvent("⚠️ ตารางแอร์ " + item.timeText() + " ทำไม่ได้: " + r.substring(2).trim());
+        });
+    }
+
     private static void fire(final Context app, long planned, final Item item) {
         sListener = null;
-        long late = System.currentTimeMillis() - planned;
-        if (late > LATE_MS) {
-            Log.i(TAG, "ตารางแอร์ " + item.timeText() + " มาช้า " + late / 1000 + " วิ (จอเพิ่งตื่น?) → ข้าม");
+        long now = System.currentTimeMillis();
+        long late = now - planned;
+        if (planned <= Prefs.of(app).getLong(K_DONE, 0)) {
+            Log.i(TAG, "ตารางแอร์ " + item.timeText() + " จัดการไปแล้ว (catch-up ตอนจอตื่น) → ไม่ทำซ้ำ");
+        } else if (late > LATE_MS) {
+            Log.i(TAG, "ตารางแอร์ " + item.timeText() + " มาช้า " + late / 1000 + " วิ → ข้าม");
         } else {
-            final String why = "ตามเวลา " + item.timeText();
-            Vhal.thread().post(() -> {
-                Integer g = Vhal.getInt(app, TripLog.GEAR, TripLog.GLOBAL);
-                if (g != null && g != 0 && g != ClimateKeeper.GEAR_P) { android.util.Log.i(ClimateKeeper.TAG, "ตารางแอร์ " + item.timeText() + " ข้าม — กำลังขับ (เกียร์ " + g + ")"); return; }
-                String r = ClimateKeeper.start(app, ClimateKeeper.MODE_PRECOOL, item.temp, item.fan, item.min, why);
-                if (r.startsWith("⚠️")) ClimateKeeper.onEvent("⚠️ ตารางแอร์ " + item.timeText() + " ทำไม่ได้: " + r.substring(2).trim());
-            });
+            run(app, item);
         }
+        Prefs.of(app).edit().putLong(K_DONE, Math.max(now, planned)).apply();
         // ครั้งถัดไปนับจากหลังนาทีนี้ กันยิงซ้ำ
         MAIN.postDelayed(() -> arm(app), Math.max(0, planned + 61000 - System.currentTimeMillis()));
     }

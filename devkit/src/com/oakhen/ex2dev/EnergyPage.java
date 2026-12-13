@@ -10,10 +10,8 @@ import android.graphics.Path;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
-import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -246,16 +244,22 @@ final class EnergyPage extends LinearLayout {
                 new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date()), r.samples, bytes / 1024));
     }
 
+    /** ตั้งความจุด้วยปุ่ม −/+ (แป้นพิมพ์บนจอรถใช้ไม่ได้) · ขั้น/ขอบเขตอยู่ที่ EnergyMath.stepCapacity · กดค้าง = เลื่อนต่อเนื่อง */
     private void editCapacity() {
-        final EditText in = new EditText(getContext());
-        in.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        in.setText(String.valueOf(EnergyApi.usable(getContext())));
-        in.setSelectAllOnFocus(true);
+        final float[] cur = {EnergyMath.stepCapacity(EnergyApi.usable(getContext()), 0)};
+        final TextView val = text(fmtKwh(cur[0]), 34, TEXT, true);
+        val.setGravity(Gravity.CENTER);
+        LinearLayout row = new LinearLayout(getContext());
+        row.setGravity(Gravity.CENTER);
+        row.setPadding(dp(16), dp(20), dp(16), dp(8));
+        row.addView(stepBtn("−", -1, cur, val), lp(dp(72), dp(72), 0, 0));
+        row.addView(val, lp(dp(160), -2, 0, 0));
+        row.addView(stepBtn("+", 1, cur, val), lp(dp(72), dp(72), 0, 0));
         new AlertDialog.Builder(getContext())
                 .setTitle("ความจุแบตที่ใช้งานได้ (kWh)")
-                .setView(in)
+                .setView(row)
                 .setPositiveButton("บันทึก", (d, w) -> {
-                    try { EnergyApi.setUsable(getContext(), Float.parseFloat(in.getText().toString().trim())); } catch (Throwable ignored) {}
+                    EnergyApi.setUsable(getContext(), cur[0]);
                     load();
                 })
                 .setNeutralButton("ค่าเริ่มต้น", (d, w) -> {
@@ -265,6 +269,41 @@ final class EnergyPage extends LinearLayout {
                 })
                 .setNegativeButton("ยกเลิก", null)
                 .show();
+    }
+
+    private static String fmtKwh(float v) { return String.format(Locale.US, "%.1f", v); }
+
+    private TextView stepBtn(String label, final int dir, final float[] cur, final TextView val) {
+        final TextView b = text(label, 32, TEXT, true);
+        b.setGravity(Gravity.CENTER);
+        b.setBackground(round(SURFACE2, 36));
+        b.setClickable(true);
+        final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+        final Runnable rep = new Runnable() {
+            int n;
+            public void run() {
+                cur[0] = EnergyMath.stepCapacity(cur[0], dir);
+                val.setText(fmtKwh(cur[0]));
+                n++;
+                h.postDelayed(this, n < 8 ? 160 : 70);
+            }
+        };
+        b.setOnTouchListener((v, e) -> {
+            switch (e.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    rep.run();   // นับ 1 ครั้งทันที แล้วค่อยวนซ้ำถ้ากดค้าง
+                    b.setAlpha(0.6f);
+                    return true;
+                case android.view.MotionEvent.ACTION_UP:
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    h.removeCallbacks(rep);
+                    b.setAlpha(1f);
+                    return true;
+                default:
+                    return true;
+            }
+        });
+        return b;
     }
 
     // ---------- กราฟ ----------
