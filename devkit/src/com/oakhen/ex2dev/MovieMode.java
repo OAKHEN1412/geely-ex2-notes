@@ -28,12 +28,19 @@ final class MovieMode {
     static final String TAG = "EX2Movie";
     static final String PREF_ON = "movie_bt_off";          // feature switch, default on
     private static final String PREF_WE_OFF = "movie_bt_we_off";
-    static final String[] VIDEO = {"com.netflix.mediaclient", "com.disney.disneyplus", "com.google.android.youtube"};
+    static final String PREF_PROFILE = "movie_profile";            // movie profile (MovieProfile.KNOBS) switch, default on
+    private static final String PREF_PROFILE_ACTIVE = "movie_profile_active";
+    static final String PREF_CAM_PAUSE = "movie_cam_pause";        // pause the dashcam while parked + video, default on
+    private static final String PREF_CAM_PAUSED = "movie_cam_paused", PREF_CAM_REC = "movie_cam_rec", PREF_CAM_FPS = "movie_cam_fps";
+    static final String[] VIDEO = MovieProfile.VIDEO;
     private static final long EVERY = 3_000, RESTORE_AFTER = 10_000;
 
     private static Handler sH;
     private static long sLastVideo;
     private static boolean sUserOverride;
+    private static MovieProfile.Fsm sFsm;
+    private static boolean sExitPending;
+    private static volatile boolean sCamHold;   // true = MovieMode หยุด dashcam ไว้ (ในหน่วยความจำ ไม่ใช้ pref) → carcam-auto ห้ามเปิดซ้ำ
 
     private MovieMode() {}
 
@@ -54,7 +61,11 @@ final class MovieMode {
     private static void tick(Context app) {
         SharedPreferences p = Prefs.of(app);
         boolean weOff = p.getBoolean(PREF_WE_OFF, false);
-        boolean video = isVideo(topPackage(app));
+        // ไม่มีอะไรต้องทำ: ไม่ได้ปิด BT/หยุดกล้อง/ใช้โปรไฟล์ค้างอยู่ และ (จอดับ หรือ ทั้งสองฟีเจอร์ปิด) → ข้ามการอ่าน task (binder) ทุก 3 วิ
+        if (!weOff && !sCamHold && !sExitPending && !p.getBoolean(PREF_PROFILE_ACTIVE, false) && !p.getBoolean(PREF_CAM_PAUSED, false)
+                && (!screenOn(app) || (!p.getBoolean(PREF_ON, true) && !p.getBoolean(PREF_PROFILE, true)))) { sUserOverride = false; return; }
+        boolean video = videoOnScreen(app);
+        try { profileTick(app, p, video); } catch (Throwable e) { Log.w(TAG, "profile", e); }
         long now = System.currentTimeMillis();
 
         if (video) {
@@ -86,10 +97,79 @@ final class MovieMode {
         }
     }
 
-    static boolean isVideo(String pkg) {
-        if (pkg == null) return false;
-        for (String v : VIDEO) if (v.equals(pkg)) return true;
-        return false;
+    private static boolean screenOn(Context app) {
+        try { return ((android.os.PowerManager) app.getSystemService(Context.POWER_SERVICE)).isInteractive(); } catch (Throwable t) { return true; }
+    }
+
+    static boolean camHold() { return sCamHold; }
+
+    static boolean isVideo(String pkg) { return MovieProfile.isVideo(pkg); }
+
+    /** Movie profile: apply MovieProfile.KNOBS on entering a video app, restore on leaving; dashcam pause while parked. */
+    private static void profileTick(Context app, SharedPreferences p, boolean video) {
+        if (sFsm == null) sFsm = new MovieProfile.Fsm(p.getBoolean(PREF_PROFILE_ACTIVE, false));
+        boolean on = p.getBoolean(PREF_PROFILE, true);
+        Integer g = ReverseWatch.readGear(app);
+        boolean parked = g != null && g == 4;   // unknown gear = not parked (never pause the camera on a guess)
+        MovieProfile.Action a = sFsm.tick(video && on, parked, System.currentTimeMillis());
+        if (!(video && on && parked)) sCamHold = false;   // ไม่จอด/ไม่ใช่วิดีโอ → ปล่อย (กัน hold ค้าง)
+        if (a != MovieProfile.Action.NONE) Log.i(TAG, "profile " + a + " parked=" + parked);
+        switch (a) {
+            case ENTER:
+                if (MovieProfile.KNOBS.length > 0) {
+                    TermuxRun.Result r = RootAdb.run(app, MovieProfile.enterScript(MovieProfile.KNOBS) + "; echo FIX_DONE", 20_000);
+                    Log.i(TAG, "profile enter: " + r);
+                }
+                if (parked && p.getBoolean(PREF_CAM_PAUSE, true) && CarCam.running()) {
+                    p.edit().putBoolean(PREF_CAM_PAUSED, true).putBoolean(PREF_CAM_REC, CarCam.recording())
+                            .putInt(PREF_CAM_FPS, CarCam.fps()).apply();
+                    sCamHold = true;
+                    CarCam.stop();
+                    Log.i(TAG, "dashcam paused for video");
+                }
+                break;
+            case EXIT:
+                exitProfile(app);
+                resumeCam(app, p);
+                break;
+            case CAM_RESUME:
+                resumeCam(app, p);
+                break;
+            default:
+                if (sExitPending && !sFsm.active()) exitProfile(app);
+        }
+        boolean act = sFsm.active();
+        if (act != p.getBoolean(PREF_PROFILE_ACTIVE, false)) p.edit().putBoolean(PREF_PROFILE_ACTIVE, act).apply();
+    }
+
+    /** Restores from the state file only (independent of the current table); retried on later ticks if it fails. */
+    private static void exitProfile(Context app) {
+        TermuxRun.Result r = RootAdb.run(app, MovieProfile.exitScript() + "; echo FIX_DONE", 20_000);
+        boolean ok = RootAdb.ok(r, "MOVIE_OFF") || RootAdb.ok(r, "MOVIE_NOSTATE");
+        sExitPending = !ok;
+        Log.i(TAG, "profile exit ok=" + ok + ": " + r);
+    }
+
+    private static void resumeCam(Context app, SharedPreferences p) {
+        sCamHold = false;
+        if (!p.getBoolean(PREF_CAM_PAUSED, false)) return;
+        p.edit().putBoolean(PREF_CAM_PAUSED, false).apply();
+        if (CarCam.running()) return;
+        String e = CarCam.start(app, p.getBoolean(PREF_CAM_REC, false), p.getInt(PREF_CAM_FPS, 5));
+        Log.i(TAG, "dashcam resumed: " + e);
+    }
+
+    /** Any visible task is a video app (split screen YouTube|Maps counts); tasks() empty = unreadable -> old top-task check. */
+    private static boolean videoOnScreen(Context app) {
+        try {
+            List<SplitScreen.TaskRec> ts = SplitScreen.tasks();
+            if (!ts.isEmpty()) {
+                List<String> vis = new java.util.ArrayList<String>();
+                for (SplitScreen.TaskRec t : ts) if (t.visible) vis.add(t.pkg);
+                return MovieProfile.anyVideo(vis);
+            }
+        } catch (Throwable t) { Log.w(TAG, "tasks", t); }
+        return isVideo(topPackage(app));
     }
 
     @SuppressWarnings("deprecation")

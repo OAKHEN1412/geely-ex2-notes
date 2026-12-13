@@ -31,6 +31,8 @@ public class DevService extends Service {
             try { FloatingBox.recoverBacklight(app); } catch (Throwable ignored) {}
             // Wi-Fi เปิดเสมอ + สแกนหาเครือข่ายเดิม (ตามสวิตช์ในหน้าตั้งค่า)
             try { WifiKeeper.start(app); } catch (Throwable t) { Log.e(TAG, "WifiKeeper", t); }
+            // อ่านนำทาง Maps + เพลง: ให้สิทธิ์ notification listener เอง (ต่อท้าย ไม่ทับ) + receiver จำลองสำหรับ emulator
+            try { NavFeed.ensureEnabled(app); NavFeed.registerDebug(app); } catch (Throwable t) { Log.e(TAG, "NavFeed", t); }
             // กัน Play Services crash วน (PhoneHub → CrossProfileApps ที่จอไม่มี)
             try { GmsGuard.start(app); } catch (Throwable t) { Log.e(TAG, "GmsGuard", t); }
             // เข็มทิศ Maps ใช้ทิศ GPS (ค่า override ของ sensorservice หายเมื่อรีบูต → สั่งใหม่ทุกครั้ง)
@@ -41,20 +43,25 @@ public class DevService extends Service {
             try { TripLog.start(app); } catch (Throwable t) { Log.e(TAG, "TripLog", t); }
             // แอร์ล่วงหน้า/โหมดจอด (คืนโหมดที่ค้าง + ตั้งปลุกตารางเวลาใหม่หลังรีบูต) + โหมด Valet
             try { ClimateKeeper.boot(app); } catch (Throwable t) { Log.e(TAG, "ClimateKeeper", t); }
-            // หน้าเว็บดูข้อมูลรถจากมือถือ (ตามสวิตช์ · ค่าเริ่มปิด)
-            try { WebDash.apply(app); } catch (Throwable t) { Log.e(TAG, "WebDash", t); }
-            try { Notify.start(app); } catch (Throwable t) { Log.e(TAG, "Notify", t); }   // แจ้งเตือน/คำสั่ง Telegram
-            try { BleServer.boot(app); } catch (Throwable t) { Log.e(TAG, "BleServer", t); }   // แอป iPhone ทาง BLE (ค่าเริ่มปิด)
-            try { UsbPower.boot(app); } catch (Throwable t) { Log.e(TAG, "UsbPower", t); }   // ชาร์จพ็อกเก็ต Wi-Fi อัตโนมัติ (ค่าเริ่มเปิด)
-            try { TailscaleCar.boot(app); } catch (Throwable t) { Log.e(TAG, "Tailscale", t); }   // เข้ารถจากทุกที่ผ่าน tailnet (ค่าเริ่มปิด)
+            // ระบบย่อยที่ไม่ต้องพร้อมในไม่กี่วิแรก (ส่วนใหญ่มี delay ภายในอยู่แล้ว 15-30 วิ หรือค่าเริ่มปิด) → ทยอยเริ่มทีละตัวหลัง 1.5 วิ
+            // แทนที่จะอัดทั้งหมดบน main thread ก้อนเดียวตอนบูต (ช่วง CPU load สูงสุด) — ลำดับเดิมคงไว้
+            final Handler mh = new Handler(Looper.getMainLooper());
+            long at = 1500;
+            at = later(mh, at, "WebDash", () -> WebDash.apply(app));   // หน้าเว็บดูข้อมูลรถจากมือถือ (ตามสวิตช์ · ค่าเริ่มปิด)
+            at = later(mh, at, "Notify", () -> Notify.start(app));   // แจ้งเตือน/คำสั่ง Telegram
+            at = later(mh, at, "BleServer", () -> BleServer.boot(app));   // แอป iPhone ทาง BLE (ค่าเริ่มปิด)
+            at = later(mh, at, "UsbPower", () -> UsbPower.boot(app));   // ชาร์จพ็อกเก็ต Wi-Fi อัตโนมัติ (ค่าเริ่มเปิด)
+            at = later(mh, at, "Tailscale", () -> TailscaleCar.boot(app));   // เข้ารถจากทุกที่ผ่าน tailnet (ค่าเริ่มปิด)
             // หลังรีบูตเต็ม: กดปุ่ม ADB ใน Dialer แล้วเปิด stub แบต (Google Maps) + Widevine L3 คืนเอง
-            try { RootFix.boot(app); } catch (Throwable t) { Log.e(TAG, "RootFix", t); }
-            try { MovieMode.boot(app); } catch (Throwable t) { Log.e(TAG, "MovieMode", t); }
-            try { VoiceCmd.keepWarm(app); } catch (Throwable t) { Log.e(TAG, "VoiceWarm", t); }   // แอป Google อุ่นไว้ → กดไมค์แล้วพร้อมฟังเร็ว
+            at = later(mh, at, "RootFix", () -> RootFix.boot(app));
+            at = later(mh, at, "AotKeeper", () -> AotKeeper.boot(app));   // คอมไพล์ AOT ให้แอปที่เพิ่งลง/อัปเดต (เฉพาะจอด P)
+            at = later(mh, at, "MovieMode", () -> MovieMode.boot(app));
+            at = later(mh, at, "VoiceWarm", () -> VoiceCmd.keepWarm(app));   // แอป Google อุ่นไว้ → กดไมค์แล้วพร้อมฟังเร็ว
             try { LiveTap.boot(app); } catch (Throwable t) { Log.e(TAG, "LiveTap", t); }   // เฟรมกล้องหน้าให้แอป AI ในเครื่อง (pref live_ai · ค่าเริ่มเปิด)
             // ล็อกอิน Claude Code ด้วย /login ใน Termux เอง (ไม่ผ่านหน้าเว็บ) → แอปไม่รู้ว่าพร้อม คำสั่งเสียงเลยไม่ส่งให้ Claude
             // หลังบูต 90 วิ ถ้ายังไม่ได้ตั้งค่า: ลองเรียก Claude สั้น ๆ ครั้งเดียว ผ่าน = เปิดใช้กับไมค์ (ClaudeCode.check ตั้ง cc_token_set ให้)
             new Handler(Looper.getMainLooper()).postDelayed(() -> new Thread(() -> {
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);   // งานเบื้องหลังล้วน ไม่แย่ง CPU จาก UI/กล้อง
                 try {
                     if (TermuxRun.installed(app) && !ClaudeCode.ready(app)) Log.i(TAG, "Claude Code auto-check: " + ClaudeCode.check(app));
                 } catch (Throwable t) { Log.w(TAG, "Claude Code auto-check", t); }
@@ -83,6 +90,12 @@ public class DevService extends Service {
 
     @Override
     public IBinder onBind(Intent intent) { return null; }
+
+    /** เริ่มระบบย่อยบน main thread หลัง delay ms (กันตัวหนึ่งพังไม่ให้ตัวอื่นไม่ถูกเริ่ม) · คืนเวลาของตัวถัดไป (+250 ms) */
+    private static long later(Handler h, long ms, final String name, final Runnable r) {
+        h.postDelayed(new Runnable() { public void run() { try { r.run(); } catch (Throwable t) { Log.e(TAG, name, t); } } }, ms);
+        return ms + 250;
+    }
 
     private void startForegroundSafe() {
         try {

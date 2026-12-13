@@ -89,7 +89,7 @@ final class UsbPower {
     static void boot(final Context ctx) {
         final Context app = ctx.getApplicationContext();
         synchronized (UsbPower.class) {
-            if (sH == null) { android.os.HandlerThread t = new android.os.HandlerThread("ex2-usb"); t.start(); sH = new android.os.Handler(t.getLooper()); }
+            if (sH == null) { android.os.HandlerThread t = new android.os.HandlerThread("ex2-usb", android.os.Process.THREAD_PRIORITY_BACKGROUND); t.start(); sH = new android.os.Handler(t.getLooper()); }
         }
         sH.removeCallbacksAndMessages(null);
         sH.postDelayed(new Runnable() {

@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
  */
 final class VoiceIntent {
     enum Kind {
-        OPEN_APP, SPLIT, NAVIGATE,
+        OPEN_APP, SPLIT, SPLIT_LAST, SPLIT_END, NAVIGATE,
         MEDIA_NEXT, MEDIA_PREV, MEDIA_PLAY, MEDIA_PAUSE, MEDIA_SEARCH,
         AC_ON, AC_OFF, TEMP, FAN, DRIVE_MODE, REGEN,
         CANCEL, UNKNOWN
@@ -49,7 +49,24 @@ final class VoiceIntent {
     private static final String[] PLAY_WORDS = {"เล่น", "เล่นต่อ", "เล่นเพลง", "เล่นเพลงต่อ", "เปิดเพลง", "play"};
     private static final String[] PAUSE_WORDS = {"หยุด", "หยุดเพลง", "หยุดเล่น", "หยุดก่อน", "พัก", "พักเพลง", "ปิดเพลง", "pause", "stop"};
 
-    private static final Pattern P_SPLIT = Pattern.compile("(แบ่งจอ|แยกจอ)\\s*(?:ระหว่าง)?\\s*(.*)");
+    /**
+     * "แบ่งจอเดิม" / "กลับไปแบ่งจอ" / "แบ่งจอเหมือนเดิม" (เทียบกับ compact(): ไม่มีช่องว่าง) = เรียกชุดแบ่งจอล่าสุดกลับมา
+     * ต้องมี "กลับ…" นำหน้า หรือ "เดิม/ล่าสุด/อีกที…" ต่อท้ายอย่างน้อยหนึ่งอย่าง — "แบ่งจอ" เฉย ๆ ยังเป็น SPLIT ปกติ
+     * และต้องตรวจก่อน P_SPLIT (ไม่งั้น "แบ่งจอเดิม" ถูกอ่านเป็นแบ่งจอกับแอพชื่อ "เดิม")
+     */
+    private static final Pattern P_SPLIT_LAST = Pattern.compile(
+            "^(?:ขอ|ช่วย)?(กลับ(?:ไป|มา)?(?:ที่|สู่|ยัง)?)?(?:แบ่ง|แยก)(?:หน้า)?จอ"
+            + "((?:แบบ|อัน|ชุด|ที่|อย่าง)?(?:เดิม|เหมือนเดิม|ล่าสุด|ก่อนหน้า|ที่แล้ว)|อีก(?:ครั้ง|ที)|อีกรอบ)?$"
+            + "|^(?:restore|resume|backto|return)?splitscreen(again|last|same|asbefore)?$");
+
+    /** "ปิด/ออกจาก/เลิก/ยกเลิก/จบ/ไม่ + แบ่งจอ" = จบแบ่งจอ (ต้องตรวจก่อน CANCEL และ P_SPLIT ไม่งั้นกลายเป็น SPLIT[ปิด]) · ตรงทั้งประโยคเท่านั้น */
+    private static final Pattern P_SPLIT_END = Pattern.compile(
+            "^(?:ขอ|ช่วย|ให้)?(?:ปิด|ออกจาก|เลิก|ยกเลิก|จบ|ไม่)(?:การ)?(?:แบ่ง|แยก)(?:หน้า)?จอ(?:เลย|ได้แล้ว|แล้ว)?$"
+            + "|^(?:close|exit|end|stop|leave|quit)splitscreen$");
+
+    private static final Pattern P_SPLIT = Pattern.compile("(?:แบ่ง|แยก)\\s*(?:หน้า)?\\s*จอ|split\\s*screen", Pattern.CASE_INSENSITIVE);
+    /** คำนำหน้าชื่อแอพในประโยคแบ่งจอ ("เปิด YouTube และแบ่งหน้าจอเปิด Map") */
+    private static final Pattern P_SPLIT_JUNK = Pattern.compile("^(?:ขอ|ช่วย|ระหว่าง|โดย|ให้|เปิดแอปพลิเคชั่น|เปิดแอปพลิเคชัน|เปิดแอพ|เปิดแอป|เปิด|แอพ|แอป|open)\\s*", Pattern.CASE_INSENSITIVE);
     private static final Pattern P_MUSIC = Pattern.compile("^(เปิดเพลง|เล่นเพลง|ฟังเพลง|play)\\s*(?:ของ|ชื่อ)?\\s*(.+)$", Pattern.CASE_INSENSITIVE);
     private static final Pattern P_NAV = Pattern.compile("^(นำทางไปที่|นำทางไปยัง|นำทางไป|นำทาง|พาไปที่|พาไป|ไปที่|ไป|navigate to|go to)\\s*(.+)$", Pattern.CASE_INSENSITIVE);
     private static final Pattern P_OPEN = Pattern.compile("^(เปิดแอปพลิเคชั่น|เปิดแอปพลิเคชัน|เปิดแอพ|เปิดแอป|เปิด|open|launch)\\s*(.+)$", Pattern.CASE_INSENSITIVE);
@@ -64,15 +81,25 @@ final class VoiceIntent {
         if (t.isEmpty()) return of(Kind.UNKNOWN);
         String c = compact(t);
 
+        // 0) จบแบ่งจอ (ก่อน "ยกเลิก…" ที่เป็น CANCEL ทั่วไป)
+        if (P_SPLIT_END.matcher(c).matches()) return of(Kind.SPLIT_END);
+
         // 1) ยกเลิก
         if (c.startsWith("ยกเลิก") || oneOf(c, CANCEL_WORDS)) return of(Kind.CANCEL);
 
+        // 2a) แบ่งจอเดิม (ก่อนแบ่งจอปกติ)
+        Matcher m = P_SPLIT_LAST.matcher(c);
+        if (m.matches() && (m.group(1) != null || m.group(2) != null || m.group(3) != null
+                || c.startsWith("restore") || c.startsWith("resume") || c.startsWith("backto") || c.startsWith("return"))) return of(Kind.SPLIT_LAST);
+
         // 2) แบ่งจอ
-        Matcher m = P_SPLIT.matcher(t);
-        if (m.find()) {
+        m = P_SPLIT.matcher(t);
+        if (m.find()) {   // ชื่อแอพอยู่ได้ทั้งก่อนและหลังคำว่าแบ่งจอ
             List<String> apps = new ArrayList<String>();
-            for (String s : P_SEP.split(m.group(2))) {
+            String[] sides = {t.substring(0, m.start()), t.substring(m.end())};
+            for (String side : sides) for (String s : P_SEP.split(side)) {
                 s = s.trim();
+                for (String prev = null; !s.equals(prev); ) { prev = s; s = P_SPLIT_JUNK.matcher(s).replaceFirst("").trim(); }
                 if (!s.isEmpty() && apps.size() < 3) apps.add(s);
             }
             return split(apps);

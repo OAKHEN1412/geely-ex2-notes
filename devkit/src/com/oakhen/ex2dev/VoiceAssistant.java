@@ -51,7 +51,7 @@ final class VoiceAssistant {
     static final String YTM_PKG = "com.google.android.apps.youtube.music", SPOTIFY_PKG = "com.spotify.music", MAPS_PKG = "com.google.android.apps.maps";
 
     private static final int IDLE = 0, LISTEN = 1, THINK = 2, FINISHED = 3;
-    private static final int CLAY = 0xFFD97757, DARK = 0xFF1B1C1E, MUTED_DK = 0xFF6B6760;
+    private static final int CLAY = OakUi.ACC, DARK = OakUi.TXT, MUTED_DK = OakUi.TXT2;   // ฟองมืดแบบ OakUi: ตัวหนังสือสว่างบนพื้นปุ่ม
 
     // main thread เท่านั้น
     private static int sPhase = IDLE, sGen;
@@ -372,8 +372,31 @@ final class VoiceAssistant {
                 } catch (Throwable t) { Log.w(TAG, "open " + a.cn, t); say(gen, false, "เปิด " + a.label + " ไม่ได้"); }
                 return;
             }
+            case SPLIT_END: {   // "ปิดแบ่งจอ" = จบแบ่งจอ (เหมือน /api/split end=1)
+                String m = splitEnd(app);
+                say(gen, m.startsWith("✓"), m.replaceFirst("^(✓|⚠️)\\s*", ""));
+                return;
+            }
+            case SPLIT_LAST: {   // "แบ่งจอเดิม" = ชุดล่าสุดกลับมาทันที (ในเครื่อง ไม่รอ Claude)
+                String m = splitLast(app);
+                say(gen, m.startsWith("✓"), m.replaceFirst("^(✓|⚠️)\\s*", ""));
+                return;
+            }
             case SPLIT: {
-                if (v.apps == null || v.apps.size() < 2) { say(gen, false, "บอกแอปอย่างน้อยสองตัว เช่น แบ่งจอ ยูทูป กับ แผนที่"); return; }
+                if (v.apps == null || v.apps.isEmpty()) {   // "แบ่งจอ" เฉย ๆ = แอพหน้าจอย่อซ้าย + ตัวเลือกแอพทางขวา
+                    boolean ready = SplitScreen.freeformReady(app);
+                    main().post(new Runnable() { public void run() { SplitScreen.quickSplit(app, null); } });
+                    say(gen, ready, ready ? "แบ่งจอ เลือกแอปฝั่งขวา" : "ต้องเปิดโหมดแบ่งจอก่อน เปิดหน้าแบ่งจอให้แล้ว");
+                    return;
+                }
+                if (v.apps.size() == 1) {   // "แบ่งจอ แผนที่" = แอพหน้าจออยู่ซ้าย แผนที่อยู่ขวา
+                    final AppRec one = findApp(app, v.apps.get(0));
+                    if (one == null) { say(gen, false, "ไม่พบแอป " + v.apps.get(0)); return; }
+                    boolean ready = SplitScreen.freeformReady(app);
+                    main().post(new Runnable() { public void run() { SplitScreen.quickSplit(app, one.cn); } });
+                    say(gen, ready, ready ? "แบ่งจอ " + one.label + " ฝั่งขวา" : "ต้องเปิดโหมดแบ่งจอก่อน เปิดหน้าแบ่งจอให้แล้ว");
+                    return;
+                }
                 final List<ComponentName> picked = new ArrayList<ComponentName>();
                 List<String> pkgs = new ArrayList<String>(), names = new ArrayList<String>();
                 for (String s : v.apps) {
@@ -522,6 +545,56 @@ final class VoiceAssistant {
         new Thread(new Runnable() { public void run() { try { loadApps(app); } catch (Throwable ignored) {} } }, "ex2-voice-apps").start();
     }
 
+    /**
+     * `ex2 split` / ตัวจับคำสั่งของ VoiceCmd: "a|b" (หรือ a กับ b) · แอปเดียว = แอปหน้าจอซ้าย + แอปนี้ขวา · ว่าง = แอปหน้าจอ + ตัวเลือก
+     * เรียกจากเธรดไหนก็ได้ (งาน UI โพสต์ไป main) · คืน "✓ ..." / "⚠️ ..." · ไม่เจอแอป = "⚠️ ไม่เจอแอป ..."
+     */
+    static String splitApps(final Context app, String spec) {
+        List<String> names = new ArrayList<String>();
+        for (String s : (spec == null ? "" : spec).split("\\s*(?:\\||,|กับ|และ)\\s*")) if (!s.trim().isEmpty() && names.size() < 3) names.add(s.trim());
+        final boolean ready = SplitScreen.freeformReady(app);
+        String need = "⚠️ ต้องเปิดโหมดแบ่งจอก่อน เปิดหน้าแบ่งจอให้แล้ว";
+        if (names.size() <= 1) {
+            final AppRec one = names.isEmpty() ? null : findApp(app, names.get(0));
+            if (!names.isEmpty() && one == null) return "⚠️ ไม่เจอแอป “" + names.get(0) + "”";
+            main().post(new Runnable() { public void run() { SplitScreen.quickSplit(app, one == null ? null : one.cn); } });
+            return ready ? "✓ แบ่งจอ" + (one == null ? " เลือกแอปฝั่งขวา" : " " + one.label + " ฝั่งขวา") : need;
+        }
+        final List<ComponentName> picked = new ArrayList<ComponentName>();
+        List<String> pkgs = new ArrayList<String>(), labels = new ArrayList<String>();
+        for (String s : names) {
+            AppRec a = findApp(app, s);
+            if (a == null) return "⚠️ ไม่เจอแอป “" + s + "”";
+            if (pkgs.contains(a.pkg)) continue;
+            pkgs.add(a.pkg); picked.add(a.cn); labels.add(a.label);
+        }
+        if (picked.size() < 2) return "⚠️ เลือกแอปต่างกันอย่างน้อยสองตัว";
+        main().post(new Runnable() { public void run() { SplitScreen.launchSet(app, picked); } });
+        return ready ? "✓ แบ่งจอ " + join(labels) : need;
+    }
+
+    /** `ex2 split end` / "ปิดแบ่งจอ": จบแบ่งจอ — ทางเดียวกับ /api/split end=1 · เรียกจากเธรดไหนก็ได้ */
+    static String splitEnd(Context app) {
+        SplitScreen.webCommand(app.getApplicationContext(), null, null, null, "1");
+        return "✓ ปิดแบ่งจอ";
+    }
+
+    /** `ex2 split last` / "แบ่งจอเดิม": แบ่งจอชุดล่าสุด (K_LAST) ใหม่ · คืน "✓ ..." / "⚠️ ..." · เรียกจากเธรดไหนก็ได้ */
+    static String splitLast(final Context app) {
+        List<ComponentName> l = SplitScreen.parse(Prefs.of(app).getString(SplitScreen.K_LAST, ""));
+        if (l.size() < 2) return "⚠️ ยังไม่มีชุดแบ่งจอล่าสุด";
+        if (SplitBackButtons.active() && !SplitBackButtons.covered()) return "✓ แบ่งจออยู่แล้ว";
+        final boolean ready = SplitScreen.freeformReady(app);
+        List<String> labels = new ArrayList<String>();
+        for (ComponentName c : l) {
+            if (c == null) continue;
+            try { labels.add(String.valueOf(app.getPackageManager().getActivityInfo(c, 0).loadLabel(app.getPackageManager()))); }
+            catch (Throwable t) { labels.add(c.getPackageName()); }
+        }
+        main().post(new Runnable() { public void run() { SplitScreen.resumeLast(app); } });
+        return ready ? "✓ แบ่งจอเดิม " + join(labels) : "⚠️ ต้องเปิดโหมดแบ่งจอก่อน เปิดหน้าแบ่งจอให้แล้ว";
+    }
+
     private static AppRec findApp(Context app, String spoken) {
         List<AppRec> apps = loadApps(app);
         List<String> labels = new ArrayList<String>(), pkgs = new ArrayList<String>();
@@ -597,26 +670,31 @@ final class VoiceAssistant {
 
         LinearLayout bubble = new LinearLayout(app);
         bubble.setOrientation(LinearLayout.VERTICAL);
-        bubble.setBackground(bg);
-        bubble.setPadding(dp(d, 16), dp(d, 10), dp(d, 16) + (int) bg.tailWidth(), dp(d, 10));
+        bubble.setBackground(null);   // พื้นอยู่ที่ root (แคปซูล island) — ไม่มีหางลูกโป่งแล้ว
+        bubble.setPadding(dp(d, 24), dp(d, 12), dp(d, 12), dp(d, 12));
+        bubble.setMinimumHeight(dp(d, OakUi.BTN_H));
+        bubble.setGravity(Gravity.CENTER_VERTICAL);
         sHeard = new TextView(app);
-        sHeard.setTextSize(13);
+        sHeard.setTextSize(15);
         sHeard.setTextColor(MUTED_DK);
         sHeard.setTypeface(Typeface.DEFAULT, Typeface.ITALIC);
-        sHeard.setMaxWidth(dp(d, 280));
+        sHeard.setMaxWidth(dp(d, 360));
         sHeard.setMaxLines(2);
         sHeard.setVisibility(View.GONE);
         bubble.addView(sHeard);
         sReply = new TextView(app);
-        sReply.setTextSize(17);
+        sReply.setTextSize(19);
         sReply.setTextColor(DARK);
-        sReply.setTypeface(Typeface.DEFAULT_BOLD);
-        sReply.setMaxWidth(dp(d, 280));
+        sReply.setTypeface(OakUi.medium());
+        sReply.setMaxWidth(dp(d, 360));
         sReply.setMaxLines(3);
         bubble.addView(sReply);
 
         LinearLayout root = new LinearLayout(app);
         root.setGravity(Gravity.CENTER_VERTICAL);
+        // island ตระกูลเดียวกับเกาะ ☰: แคปซูล #101113 ขอบบางสว่าง ห่อข้อความ + ตัวการ์ตูน
+        root.setBackground(OakUi.capsule(app, 56));
+        root.setPadding(dp(d, 4), dp(d, 8), dp(d, 12), dp(d, 8));
         root.addView(bubble, new LinearLayout.LayoutParams(-2, -2));
         sMascot = new VoiceMascot(app);
         root.addView(sMascot, new LinearLayout.LayoutParams(-2, -2));

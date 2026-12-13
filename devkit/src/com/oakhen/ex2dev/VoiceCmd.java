@@ -54,9 +54,37 @@ final class VoiceCmd {
 
     // ---- อุ่นแอป Google ไว้: ตอนโปรเซสตัวแปลงเสียงเย็น เปิดไมค์ใช้ 8–12 วิ (อุ่นอยู่ ~0.4 วิ) ----
     private static android.content.ServiceConnection sWarm;
-    /** ผูก RecognitionService ค้างไว้ (ไม่ฟัง ไม่เปิดไมค์) → ระบบไม่ฆ่าโปรเซส Google ทิ้ง · เรียกตอนบูต (ซ้ำได้) */
-    static void keepWarm(final Context ctx) {
+    /**
+     * อุ่น RecognitionService (Google) เฉพาะตอนขับ (เกียร์ D/R/N ไม่ใช่ P) — จอด P ปล่อยเพื่อคืนแรม ~490 MB
+     * เรียกตอนบูต (ซ้ำได้): เริ่มรอบเช็กเกียร์ทุก 2 วิ (ไม่ถี่กว่า 1 ครั้ง/วิ) · อ่านเกียร์ไม่ได้ = ไม่ผูก (fail-safe)
+     */
+    private static boolean sWarmWatch;
+    static synchronized void keepWarm(final Context ctx) {
+        if (sWarmWatch) return;
+        sWarmWatch = true;
         final Context app = ctx.getApplicationContext();
+        android.os.HandlerThread t = new android.os.HandlerThread("ex2-warm");
+        t.start();
+        final Handler h = new Handler(t.getLooper());
+        h.post(new Runnable() { public void run() {
+            boolean drive = false;
+            try { Integer g = ReverseWatch.readGear(app); drive = g != null && g > 0 && g != 4; } catch (Throwable ignored) {}
+            final boolean want = drive;
+            MAIN.post(new Runnable() { public void run() { if (want) warmBind(app); else warmUnbind(app); } });
+            h.postDelayed(this, 2000);
+        } });
+    }
+
+    /** เรียกบน main thread */
+    private static void warmUnbind(Context app) {
+        if (sWarm == null) return;
+        try { app.unbindService(sWarm); } catch (Throwable ignored) {}
+        sWarm = null;
+        Log.i(TAG, "ปล่อยตัวแปลงเสียง (จอด/เกียร์ไม่ทราบ)");
+    }
+
+    /** เรียกบน main thread · ผูก RecognitionService ค้างไว้ (ไม่ฟัง ไม่เปิดไมค์) → ระบบไม่ฆ่าโปรเซส Google */
+    private static void warmBind(final Context app) {
         if (sWarm != null) return;
         try {
             ComponentName cn = service(app);
@@ -70,14 +98,13 @@ final class VoiceCmd {
                 public void onServiceDisconnected(ComponentName n) { Log.w(TAG, "ตัวแปลงเสียงหลุด (ระบบจะผูกใหม่เอง)"); }
                 public void onBindingDied(ComponentName n) {
                     try { app.unbindService(this); } catch (Throwable ignored) {}
-                    sWarm = null;
-                    MAIN.postDelayed(new Runnable() { public void run() { keepWarm(app); } }, 30000);
+                    if (sWarm == this) sWarm = null;   // รอบเช็กเกียร์ถัดไปผูกใหม่เอง
                 }
             };
             if (!app.bindService(new Intent(android.speech.RecognitionService.SERVICE_INTERFACE).setComponent(cn), sWarm, Context.BIND_AUTO_CREATE)) {
                 sWarm = null; Log.w(TAG, "อุ่นตัวแปลงเสียงไม่ได้ (bind false)");
             }
-        } catch (Throwable t) { sWarm = null; Log.w(TAG, "keepWarm", t); }
+        } catch (Throwable t) { sWarm = null; Log.w(TAG, "warmBind", t); }
     }
 
     private static void listen(final Context app) {
@@ -211,7 +238,7 @@ final class VoiceCmd {
                         if (c == null) return null;
                         String m = execSync(app, c);
                         Log.i(TAG, "คำสั่ง " + c + " → " + m);
-                        if (r == VoiceRoute.Route.LOCAL && c.kind.equals("app") && m.startsWith("⚠️ ไม่เจอแอป")) return null;   // ชื่อแอปไม่ตรง → ให้สมองคิดต่อ
+                        if (r == VoiceRoute.Route.LOCAL && (c.kind.equals("app") || c.kind.equals("split")) && m.startsWith("⚠️ ไม่เจอแอป")) return null;   // ชื่อแอปไม่ตรง → ให้สมองคิดต่อ
                         return new VoiceRoute.Out(!m.startsWith("⚠️"), m);
                     }
                     case CLAUDE: {
@@ -260,6 +287,9 @@ final class VoiceCmd {
         if (c.kind.equals("plan")) return TripPlanner.planAndGo(app, c.app);
         if (c.kind.equals("nav")) return navTo(app, c.app);
         if (c.kind.equals("app")) return openApp(app, c.app);
+        if (c.kind.equals("split")) return VoiceAssistant.splitApps(app, c.app);
+        if (c.kind.equals("split_last")) return VoiceAssistant.splitLast(app);
+        if (c.kind.equals("split_end")) return VoiceAssistant.splitEnd(app);
         if (c.kind.equals("media")) {
             int code = c.value == VoiceParse.MEDIA_NEXT ? KeyEvent.KEYCODE_MEDIA_NEXT : c.value == VoiceParse.MEDIA_PREV ? KeyEvent.KEYCODE_MEDIA_PREVIOUS
                     : c.value == VoiceParse.MEDIA_PAUSE ? KeyEvent.KEYCODE_MEDIA_PAUSE : KeyEvent.KEYCODE_MEDIA_PLAY;
@@ -307,6 +337,9 @@ final class VoiceCmd {
         else if (kind.equals("charger")) { c.kind = "charger"; }
         else if (kind.equals("plan")) { c.kind = "plan"; c.app = value == null ? "" : value.trim(); if (c.app.length() < 2 || c.app.length() > 120) throw new IllegalArgumentException("plan <ปลายทาง>"); }
         else if (kind.equals("nav")) { c.kind = "nav"; c.app = value == null ? "" : value.trim(); if (c.app.length() < 2 || c.app.length() > 160) throw new IllegalArgumentException("nav <สถานที่|lat,lng>"); }
+        else if (kind.equals("split") && v.equals("end")) { c.kind = "split_end"; }   // `ex2 split end` = ปิดแบ่งจอ
+        else if (kind.equals("split") && v.equals("last")) { c.kind = "split_last"; }   // `ex2 split last` = แบ่งจอเดิม
+        else if (kind.equals("split")) { c.kind = "split"; c.app = value == null ? "" : value.trim(); if (c.app.length() > 160) throw new IllegalArgumentException("split <แอป1>|<แอป2>"); }
         else if (kind.equals("open")) { c.kind = "app"; c.app = value == null ? "" : value.trim(); if (c.app.isEmpty() || c.app.length() > 80) throw new IllegalArgumentException("open <ชื่อแอป>"); }
         else throw new IllegalArgumentException("ไม่รู้จัก " + kind);
         return c;
@@ -386,16 +419,24 @@ final class VoiceCmd {
         if (Looper.myLooper() != Looper.getMainLooper()) { MAIN.post(new Runnable() { public void run() { show(app, text, ms); } }); return; }
         MAIN.removeCallbacks(HIDE);
         if (sBubble == null) {
-            TextView t = new TextView(app);
-            t.setTextSize(22);
-            t.setTextColor(0xFFF1ECE4);
-            int p = (int) (18 * app.getResources().getDisplayMetrics().density);
-            t.setPadding(p * 2, p, p * 2, p);
+            // ฟองแบบ island (ตระกูลเดียวกับเกาะ ☰): แคปซูล #101113 ขอบบางสว่าง + ไอคอนไมค์ฟ้า · ตัวหนังสือ #F5F5F7
+            // ตำแหน่งคงมุมขวาล่าง (ผู้ใช้ย้ายออกจากกลางบนเมื่อ 8 ธ.ค. เพราะบังแผนที่/ทางเลี้ยว)
+            TextView t = OakUi.text(app, "", 22, OakUi.TXT, OakUi.regular());
+            t.setIncludeFontPadding(true);
+            t.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            int p = OakUi.dp(app, 20);
+            t.setPadding(OakUi.dp(app, 24), p, OakUi.dp(app, 32), p);
+            t.setMinHeight(OakUi.dp(app, OakUi.BTN_H + 8));
+            t.setMaxWidth(OakUi.dp(app, 720));
             GradientDrawable bg = new GradientDrawable();
-            bg.setColor(0xEE24221F);
-            bg.setCornerRadius(p * 2);
-            bg.setStroke(2, 0xFFE07A55);
+            bg.setColor(0xF2101113);
+            bg.setCornerRadius(OakUi.dp(app, 40));   // แคปซูล (บรรทัดเดียว = ครึ่งวงกลมสองข้าง)
+            bg.setStroke(Math.max(1, OakUi.dp(app, 1)), OakUi.ISLAND_EDGE);
             t.setBackground(bg);
+            OakUi.Ic mic = new OakUi.Ic(OakUi.Ic.MIC, OakUi.ACC_TXT);
+            mic.setBounds(0, 0, OakUi.dp(app, 28), OakUi.dp(app, 28));
+            t.setCompoundDrawablesRelative(mic, null, null, null);
+            t.setCompoundDrawablePadding(OakUi.dp(app, 16));
             t.setOnClickListener(new android.view.View.OnClickListener() { public void onClick(android.view.View v) {
                 Runnable r = sTap; sTap = null;
                 if (r != null) { hideBubble(); r.run(); } else toggle(app);
@@ -410,6 +451,14 @@ final class VoiceCmd {
             try {
                 ((WindowManager) app.getSystemService(Context.WINDOW_SERVICE)).addView(t, lp);
                 sBubble = t; sBubbleCtx = app;
+                // ยืดออกจากมุมขวาล่างครั้งเดียวตอนเกิด (260ms สปริง แล้วหยุด)
+                t.setAlpha(0f); t.setScaleX(0.6f); t.setScaleY(0.85f);
+                final TextView tv = t;
+                t.post(new Runnable() { public void run() {
+                    tv.setPivotX(tv.getWidth()); tv.setPivotY(tv.getHeight());
+                    tv.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(260)
+                            .setInterpolator(new android.view.animation.OvershootInterpolator(1.1f)).start();
+                } });
             } catch (Throwable e) { Log.w(TAG, "bubble", e); return; }
         }
         sBubble.setText(text);

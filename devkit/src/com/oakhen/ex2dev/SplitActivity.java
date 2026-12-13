@@ -9,7 +9,6 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Rect;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
@@ -32,10 +31,11 @@ import java.util.List;
 /**
  * หน้า "แบ่งจอ": เลือก 2 หรือ 3 แอพ → เปิดเรียงเต็มจอเป็นคอลัมน์ (โหมดหน้าต่างอิสระ)
  * ปุ่ม "ชุดล่าสุด" เปิดชุดเดิมได้ทันที · "คืนเต็มจอ" ย้ายทุกหน้าต่างกลับเต็มจอ
+ * หน้าตาตาม OakUi (ดีไซน์หน้าหลัก Tesla): พื้นดำ, ปุ่มแคปซูล 64dp, ช่องแอปเลือกแล้ว = กรอบฟ้า + ป้ายลำดับ
  */
 public class SplitActivity extends Activity {
 
-    private static final int BG = 0xFF1B1C1E, CARD = 0xFF2A2B2E, CLAY = 0xFFD97757, CREAM = 0xFFF2EFE9, MUTED = 0xFF9AA0A6;
+    private static final int BG = OakUi.BG, CARD = OakUi.SURFACE, CREAM = OakUi.TXT, MUTED = OakUi.TXT2;
     private static final String K_COUNT = "split_count", K_LAST = "split_last";
 
     private SharedPreferences sp;
@@ -52,23 +52,24 @@ public class SplitActivity extends Activity {
         sp = Prefs.of(this);
         count = sp.getInt(K_COUNT, 2);
 
+        OakUi.SafeFrame frame = new OakUi.SafeFrame(this);   // เนื้อหาจบที่ y=968 (แถบระบบรถ)
+        frame.setBackgroundColor(BG);
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(BG);
+        scroll.setVerticalScrollBarEnabled(false);
+        frame.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(20), dp(20), dp(20), dp(24));
+        root.setPadding(dp(OakUi.EDGE), dp(24), dp(56), dp(OakUi.EDGE));   // ขวา 56 เว้นกล่อง ☰
         scroll.addView(root);
 
-        TextView title = new TextView(this);
-        title.setText("แบ่งจอ");
-        title.setTextColor(CLAY);
-        title.setTextSize(24);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        TextView title = OakUi.text(this, "แบ่งจอ", 38, CREAM, OakUi.medium());
+        title.setIncludeFontPadding(true);
         root.addView(title);
 
         if (!SplitScreen.freeformReady(this)) {
             addSetupCard(root);
-            setContentView(scroll);
+            setContentView(frame);
             return;
         }
 
@@ -78,25 +79,27 @@ public class SplitActivity extends Activity {
         three = chip(bar, "3 จอ", new View.OnClickListener() { public void onClick(View v) { setCount(3); } });
         final String last = sp.getString(K_LAST, "");
         if (last.length() > 0) {
-            chip(bar, "▶ ชุดล่าสุด", new View.OnClickListener() { public void onClick(View v) { launch(parse(last)); } });
+            withIcon(chip(bar, "ชุดล่าสุด", new View.OnClickListener() { public void onClick(View v) { launch(parse(last)); } }), OakUi.Ic.RESUME);
         }
-        chip(bar, "⤢ คืนเต็มจอ", new View.OnClickListener() {
+        Button full = chip(bar, "คืนเต็มจอ", new View.OnClickListener() {
             public void onClick(View v) {
                 final Context app = getApplicationContext();
                 SplitScreen.worker().post(new Runnable() { public void run() { SplitScreen.exitAll(app); } });
                 toast("คืนเต็มจอแล้ว");
             }
         });
+        withIcon(full, OakUi.Ic.CLOSE);
 
-        hint = new TextView(this);
-        hint.setTextColor(MUTED);
-        hint.setTextSize(15);
-        root.addView(hint, top(dp(14)));
+        hint = OakUi.text(this, "", 17, MUTED, OakUi.regular());
+        hint.setIncludeFontPadding(true);
+        root.addView(hint, top(dp(OakUi.GAP + 4)));
 
-        // ตารางแอพ
+        // ตารางแอพ (การ์ด)
+        LinearLayout gridCard = OakUi.card(this, 16);
+        root.addView(gridCard, top(dp(12)));
         final GridLayout grid = new GridLayout(this);
-        grid.setColumnCount(6);
-        root.addView(grid, top(dp(10)));
+        grid.setColumnCount(8);
+        gridCard.addView(grid);
         // โหลดรายชื่อ+ไอคอนแอพเบื้องหลัง (บนจอรถใช้ ~5 วิ ถ้าทำบน main จะค้างเป็นจอว่าง)
         final Context ctx = getApplicationContext();
         new Thread(new Runnable() {
@@ -115,7 +118,7 @@ public class SplitActivity extends Activity {
                             View cell = appCell(icons.get(i), labels.get(i));
                             cell.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { toggle(cn); } });
                             GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
-                            lp.width = dp(140); lp.setMargins(dp(4), dp(4), dp(4), dp(4));
+                            lp.width = dp(180); lp.setMargins(dp(4), dp(4), dp(4), dp(4));
                             grid.addView(cell, lp);
                             cells.add(cell); cellCn.add(cn);
                         }
@@ -127,32 +130,37 @@ public class SplitActivity extends Activity {
 
         go = new Button(this);
         go.setAllCaps(false);
-        go.setTextSize(18);
-        go.setTextColor(0xFF1B1C1E);
+        go.setTextSize(20);
+        go.setTypeface(OakUi.medium());
+        go.setStateListAnimator(null);
         go.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { launch(new ArrayList<ComponentName>(picked)); } });
-        root.addView(go, top(dp(16)));
+        LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(72));
+        gl.topMargin = dp(OakUi.GAP);
+        root.addView(go, gl);
 
         setCount(count);
-        setContentView(scroll);
+        setContentView(frame);
     }
 
     // ---------- ตั้งค่าครั้งแรก ----------
     private void addSetupCard(LinearLayout root) {
-        TextView t = new TextView(this);
-        t.setText("ยังไม่ได้เปิดโหมดแบ่งจอ\nกดปุ่มด้านล่าง แล้วจอจะรีบูต 1 ครั้ง (ครั้งเดียว) จากนั้นใช้ได้ตลอด");
-        t.setTextColor(CREAM);
-        t.setTextSize(17);
-        t.setPadding(dp(16), dp(16), dp(16), dp(16));
+        TextView t = OakUi.text(this, "ยังไม่ได้เปิดโหมดแบ่งจอ\nกดปุ่มด้านล่าง แล้วจอจะรีบูต 1 ครั้ง (ครั้งเดียว) จากนั้นใช้ได้ตลอด", 19, CREAM, OakUi.regular());
+        t.setIncludeFontPadding(true);
+        t.setPadding(dp(28), dp(24), dp(28), dp(24));
         t.setBackground(bg(CARD));
-        root.addView(t, top(dp(16)));
+        root.addView(t, top(dp(OakUi.GAP + 8)));
         Button b = new Button(this);
         b.setAllCaps(false);
         b.setText("เปิดโหมดแบ่งจอ + รีบูตจอ");
-        b.setTextSize(18);
+        b.setTextSize(20);
+        b.setTypeface(OakUi.medium());
+        b.setTextColor(OakUi.ON_ACC);
+        b.setBackground(OakUi.primary(this, OakUi.R_PILL));
+        b.setStateListAnimator(null);
         b.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 SplitScreen.enableFreeform(SplitActivity.this);
-                new AlertDialog.Builder(SplitActivity.this)
+                OakUi.dialog(SplitActivity.this)
                         .setTitle("รีบูตจอตอนนี้?")
                         .setMessage("ตั้งค่าเรียบร้อย ต้องรีบูตจอ 1 ครั้งให้มีผล\n(จอดรถก่อน — ระหว่างรีบูตจอจะดับประมาณ 1 นาที)")
                         .setPositiveButton("รีบูต", new DialogInterface.OnClickListener() {
@@ -165,7 +173,9 @@ public class SplitActivity extends Activity {
                         .show();
             }
         });
-        root.addView(b, top(dp(14)));
+        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(72));
+        bl.topMargin = dp(OakUi.GAP);
+        root.addView(b, bl);
     }
 
     // ---------- เลือกแอพ ----------
@@ -173,8 +183,8 @@ public class SplitActivity extends Activity {
         count = n;
         sp.edit().putInt(K_COUNT, n).apply();
         while (picked.size() > n) picked.remove(picked.size() - 1);
-        two.setBackground(bg(n == 2 ? CLAY : CARD));
-        three.setBackground(bg(n == 3 ? CLAY : CARD));
+        segStyle(two, n == 2);
+        segStyle(three, n == 3);
         refresh();
     }
 
@@ -197,7 +207,8 @@ public class SplitActivity extends Activity {
             int idx = picked.indexOf(cellCn.get(i));
             FrameLayout f = (FrameLayout) cells.get(i);
             TextView badge = (TextView) f.getChildAt(1);
-            f.setBackground(bg(idx >= 0 ? 0xFF4A3A33 : CARD));
+            f.setBackground(idx >= 0 ? OakUi.outline(this, OakUi.ACC_SOFT, OakUi.R_BTN, 3, OakUi.ACC)
+                    : OakUi.pressBg(this, 0, OakUi.FILL, OakUi.R_BTN));
             badge.setVisibility(idx >= 0 ? View.VISIBLE : View.GONE);
             badge.setText(String.valueOf(idx + 1));
         }
@@ -206,7 +217,8 @@ public class SplitActivity extends Activity {
         boolean ready = picked.size() == count;
         go.setEnabled(ready);
         go.setText(ready ? "เปิดแบ่งจอ " + count + " แอพ" : "เลือกให้ครบ " + count + " แอพ");
-        go.setBackground(bg(ready ? CLAY : CARD));
+        go.setBackground(ready ? OakUi.primary(this, OakUi.R_PILL) : OakUi.round(this, OakUi.FILL, OakUi.R_PILL));
+        go.setTextColor(ready ? OakUi.ON_ACC : MUTED);
     }
 
     // ---------- เปิด ----------
@@ -226,35 +238,35 @@ public class SplitActivity extends Activity {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER_HORIZONTAL);
-        col.setPadding(dp(8), dp(12), dp(8), dp(10));
+        col.setPadding(dp(8), dp(16), dp(8), dp(14));
         ImageView iv = new ImageView(this);
         iv.setImageDrawable(icon);
-        col.addView(iv, new LinearLayout.LayoutParams(dp(56), dp(56)));
-        TextView tv = new TextView(this);
-        tv.setText(label);
-        tv.setTextColor(CREAM);
-        tv.setTextSize(13);
+        col.addView(iv, new LinearLayout.LayoutParams(dp(72), dp(72)));
+        TextView tv = OakUi.text(this, label, 17, CREAM, OakUi.regular());
+        tv.setIncludeFontPadding(true);
         tv.setGravity(Gravity.CENTER);
         tv.setMaxLines(2);
-        col.addView(tv, top(dp(6)));
+        tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        col.addView(tv, top(dp(10)));
         f.addView(col);
-        TextView badge = new TextView(this);
-        badge.setTextColor(0xFF1B1C1E);
-        badge.setTypeface(Typeface.DEFAULT_BOLD);
+        TextView badge = OakUi.text(this, "", 17, OakUi.ON_ACC, OakUi.medium());   // ลำดับที่เลือก (ซ้าย → ขวา)
         badge.setGravity(Gravity.CENTER);
-        badge.setBackground(bg(CLAY));
+        GradientDrawable bb = new GradientDrawable();
+        bb.setShape(GradientDrawable.OVAL);
+        bb.setColor(OakUi.ACC);
+        badge.setBackground(bb);
         badge.setVisibility(View.GONE);
-        FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP | Gravity.END);
-        bl.setMargins(0, dp(4), dp(4), 0);
+        FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP | Gravity.END);
+        bl.setMargins(0, dp(8), dp(8), 0);
         f.addView(badge, bl);
-        f.setBackground(bg(CARD));
+        f.setBackground(OakUi.pressBg(this, 0, OakUi.FILL, OakUi.R_BTN));
         return f;
     }
 
     private LinearLayout row(LinearLayout parent) {
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.HORIZONTAL);
-        parent.addView(r, top(dp(14)));
+        parent.addView(r, top(dp(OakUi.GAP + 4)));
         return r;
     }
 
@@ -263,22 +275,35 @@ public class SplitActivity extends Activity {
         b.setAllCaps(false);
         b.setText(text);
         b.setTextColor(CREAM);
-        b.setTextSize(16);
-        b.setBackground(bg(CARD));
+        b.setTextSize(18);
+        b.setTypeface(OakUi.medium());
+        b.setStateListAnimator(null);
+        b.setMinWidth(dp(120));
+        b.setBackground(OakUi.button(this, OakUi.R_PILL));
         b.setOnClickListener(l);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(52));
-        lp.setMargins(0, 0, dp(10), 0);
-        b.setPadding(dp(18), 0, dp(18), 0);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(OakUi.BTN_H));
+        lp.setMargins(0, 0, dp(12), 0);
+        b.setPadding(dp(28), 0, dp(28), 0);
         parent.addView(b, lp);
         return b;
     }
 
-    private GradientDrawable bg(int color) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(color);
-        g.setCornerRadius(dp(12));
-        return g;
+    /** ไอคอนเส้นหน้าข้อความปุ่ม (แทนสัญลักษณ์ ▶ ⤢ เดิม) */
+    private Button withIcon(Button b, int kind) {
+        OakUi.Ic ic = new OakUi.Ic(kind, CREAM);
+        ic.setBounds(0, 0, dp(24), dp(24));
+        b.setCompoundDrawablesRelative(ic, null, null, null);
+        b.setCompoundDrawablePadding(dp(12));
+        return b;
     }
+
+    /** ปุ่มเลือก 2/3 จอ: เลือกอยู่ = พื้นฟ้า */
+    private void segStyle(Button b, boolean on) {
+        b.setBackground(on ? OakUi.primary(this, OakUi.R_PILL) : OakUi.button(this, OakUi.R_PILL));
+        b.setTextColor(on ? OakUi.ON_ACC : CREAM);
+    }
+
+    private GradientDrawable bg(int color) { return OakUi.round(this, color, OakUi.R_CARD); }
 
     private LinearLayout.LayoutParams top(int m) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);

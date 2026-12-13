@@ -45,7 +45,7 @@ final class NotifyPage {
         sw.setChecked(BleServer.enabled(app));
         int[][] st = {{android.R.attr.state_checked}, {}};
         sw.setThumbTintList(new ColorStateList(st, new int[]{0xFFFFFFFF, dark ? 0xFFE5E5EA : 0xFFFFFFFF}));
-        sw.setTrackTintList(new ColorStateList(st, new int[]{GREEN, 0xFF94A3B8}));
+        sw.setTrackTintList(new ColorStateList(st, new int[]{OakUi.ACC, OakUi.TRACK_OFF}));
         sw.setScaleX(1.35f); sw.setScaleY(1.35f);
         LinearLayout.LayoutParams sl = lp(-2, -2, 0, 0);
         sl.leftMargin = dp(24); sl.rightMargin = dp(8);
@@ -152,7 +152,7 @@ final class NotifyPage {
         sw.setChecked(Notify.ev(app, key));
         int[][] st = {{android.R.attr.state_checked}, {}};
         sw.setThumbTintList(new ColorStateList(st, new int[]{0xFFFFFFFF, dark ? 0xFFE5E5EA : 0xFFFFFFFF}));
-        sw.setTrackTintList(new ColorStateList(st, new int[]{GREEN, 0xFF94A3B8}));
+        sw.setTrackTintList(new ColorStateList(st, new int[]{OakUi.ACC, OakUi.TRACK_OFF}));
         sw.setScaleX(1.35f); sw.setScaleY(1.35f);
         LinearLayout.LayoutParams l = lp(-2, -2, 0, 0);
         l.leftMargin = dp(24); l.rightMargin = dp(8);

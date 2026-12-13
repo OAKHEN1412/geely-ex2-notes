@@ -3,7 +3,6 @@ package com.oakhen.ex2dev;
 import android.app.Activity;
 import android.content.Context;
 import android.content.pm.PackageInfo;
-import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
@@ -17,9 +16,10 @@ import android.widget.TextView;
 /**
  * หน้า "อัปเดตแอป": EX2 BY OAKHEN (GitHub Releases) + แอปที่ลงไว้ (APKPure, เลือกเวอร์ชันที่ลงเครื่องนี้ได้)
  * ตรวจเมื่อกดเท่านั้น (ไม่โหลดเองเบื้องหลัง — ใช้เน็ตจากมือถือ) · โหลดทีละแอป
+ * หน้าตาตาม OakUi (ดีไซน์หน้าหลัก Tesla): พื้นดำ การ์ดมุม 28 ปุ่มแคปซูล 64dp
  */
 public class UpdateActivity extends Activity {
-    private static final int BG = 0xFF1B1C1E, CARD = 0xFF2A2B2E, CLAY = 0xFFD97757, CREAM = 0xFFF2EFE9, MUTED = 0xFF9AA0A6;
+    private static final int BG = OakUi.BG, CARD = OakUi.SURFACE, CLAY = OakUi.ACC_TXT, CREAM = OakUi.TXT, MUTED = OakUi.TXT2;
     private LinearLayout list;
     private TextView checkAll;
     private volatile boolean busy;
@@ -32,34 +32,36 @@ public class UpdateActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        OakUi.SafeFrame frame = new OakUi.SafeFrame(this);   // เนื้อหาจบที่ y=968 (แถบระบบรถ)
+        frame.setBackgroundColor(BG);
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(BG);
+        scroll.setVerticalScrollBarEnabled(false);
+        frame.addView(scroll, new android.widget.FrameLayout.LayoutParams(-1, -1));
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(20), dp(20), dp(20), dp(24));
+        root.setPadding(dp(OakUi.EDGE), dp(24), dp(56), dp(OakUi.EDGE));   // ขวา 56 เว้นกล่อง ☰
         scroll.addView(root);
 
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = new TextView(this);
-        title.setText("อัปเดตแอป");
-        title.setTextColor(CLAY); title.setTextSize(24); title.setTypeface(Typeface.DEFAULT_BOLD);
+        TextView title = OakUi.text(this, "อัปเดตแอป", 38, CREAM, OakUi.medium());
+        title.setIncludeFontPadding(true);
         head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         checkAll = pill("ตรวจอัปเดตทั้งหมด", true);
         checkAll.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { checkAll(); } });
-        head.addView(checkAll, new LinearLayout.LayoutParams(-2, dp(48)));
+        head.addView(checkAll, new LinearLayout.LayoutParams(-2, dp(OakUi.BTN_H)));
         root.addView(head);
-        TextView note = new TextView(this);
-        note.setText("แอปทั่วไปโหลดจาก APKPure — เลือกเวอร์ชันใหม่สุดที่ลง Android 9 ได้ และติดตั้งเฉพาะไฟล์ที่ลายเซ็นตรงกับแอปที่ลงอยู่ · ไฟล์ใหญ่ ใช้เน็ตมือถือ");
-        note.setTextColor(MUTED); note.setTextSize(13);
-        root.addView(note, top(6));
+        TextView note = OakUi.text(this, "แอปทั่วไปโหลดจาก APKPure — เลือกเวอร์ชันใหม่สุดที่ลง Android 9 ได้ และติดตั้งเฉพาะไฟล์ที่ลายเซ็นตรงกับแอปที่ลงอยู่ · ไฟล์ใหญ่ ใช้เน็ตมือถือ", 16, MUTED, OakUi.regular());
+        note.setIncludeFontPadding(true);
+        root.addView(note, top(12));
 
         list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
-        root.addView(list, top(10));
+        root.addView(list, top(OakUi.GAP));
         addRow(getPackageName(), "EX2 BY OAKHEN");
         for (String[] a : AppUpdater.apps(this)) if (AppUpdater.installed(this, a[0]) != null) addRow(a[0], a[1]);
-        setContentView(scroll);
+        setContentView(frame);
     }
 
     private void addRow(String pkg, String label) {
@@ -68,28 +70,30 @@ public class UpdateActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setBackground(bg(CARD));
-        card.setPadding(dp(14), dp(12), dp(14), dp(12));
+        card.setMinimumHeight(dp(96));
+        card.setPadding(dp(24), dp(16), dp(24), dp(16));
         ImageView ic = new ImageView(this);
         try { Drawable d = getPackageManager().getApplicationIcon(pkg); ic.setImageDrawable(d); } catch (Throwable ignored) {}
-        card.addView(ic, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        card.addView(ic, new LinearLayout.LayoutParams(dp(56), dp(56)));
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
-        texts.setPadding(dp(12), 0, dp(12), 0);
+        texts.setPadding(dp(20), 0, dp(16), 0);
         PackageInfo pi = AppUpdater.installed(this, pkg);
-        r.name = new TextView(this);
-        r.name.setTextColor(CREAM); r.name.setTextSize(16);
+        r.name = OakUi.text(this, "", 20, CREAM, OakUi.medium());
+        r.name.setIncludeFontPadding(true);
         texts.addView(r.name);
         refreshName(r);
-        r.status = new TextView(this);
-        r.status.setText("กด \"ตรวจอัปเดตทั้งหมด\"");
-        r.status.setTextColor(MUTED); r.status.setTextSize(13);
-        texts.addView(r.status);
+        r.status = OakUi.text(this, "กด \"ตรวจอัปเดตทั้งหมด\"", 16, MUTED, OakUi.regular());
+        r.status.setIncludeFontPadding(true);
+        LinearLayout.LayoutParams stl = new LinearLayout.LayoutParams(-2, -2);
+        stl.topMargin = dp(4);
+        texts.addView(r.status, stl);
         card.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
         r.btn = pill("อัปเดต", true);
         r.btn.setVisibility(View.GONE);
         r.btn.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { update(r); } });
-        card.addView(r.btn, new LinearLayout.LayoutParams(-2, dp(44)));
-        list.addView(card, top(8));
+        card.addView(r.btn, new LinearLayout.LayoutParams(-2, dp(OakUi.BTN_H)));
+        list.addView(card, top(12));
         rows.add(r);
     }
 
@@ -147,19 +151,16 @@ public class UpdateActivity extends Activity {
     }
 
     private TextView pill(String s, boolean primary) {
-        TextView t = new TextView(this);
-        t.setText(s); t.setTextSize(15); t.setGravity(Gravity.CENTER);
-        t.setTextColor(primary ? BG : CREAM);
-        t.setBackground(bg(primary ? CLAY : 0xFF3A3B3F));
-        t.setPadding(dp(16), 0, dp(16), 0);
+        TextView t = OakUi.text(this, s, 19, primary ? OakUi.ON_ACC : CREAM, OakUi.medium());
+        t.setIncludeFontPadding(true);
+        t.setGravity(Gravity.CENTER);
+        t.setBackground(primary ? OakUi.primary(this, OakUi.R_PILL) : OakUi.button(this, OakUi.R_PILL));
+        t.setPadding(dp(32), 0, dp(32), 0);
         return t;
     }
 
     private GradientDrawable bg(int color) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(color);
-        g.setCornerRadius(dp(12));
-        return g;
+        return OakUi.round(this, color, OakUi.R_CARD);
     }
 
     private LinearLayout.LayoutParams top(int m) {

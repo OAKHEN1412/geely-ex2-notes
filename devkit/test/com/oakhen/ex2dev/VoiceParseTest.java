@@ -52,6 +52,25 @@ public class VoiceParseTest {
         eq("สวัสดี", "null");
         eq("ปิดยูทูป", "null");
 
+        for (String p : new String[]{"แบ่งจอเดิม", "กลับไปแบ่งจอ", "แบ่งจอเหมือนเดิม", "แบ่งหน้าจอเหมือนเดิมครับ"}) {
+            VoiceParse.Cmd c = VoiceParse.parse(p);
+            boolean ok = c != null && c.kind.equals("split_last");
+            if (!ok) fail++;
+            System.out.println((ok ? "ok   " : "FAIL ") + p + "  →  " + (c == null ? "null" : c.kind) + "  (ต้องได้ split_last)");
+        }
+        for (String p : new String[]{"ปิดแบ่งจอ", "ออกจากแบ่งจอ", "เลิกแบ่งจอ", "ยกเลิกแบ่งจอ", "จบแบ่งจอ", "ไม่แบ่งจอ"}) {
+            VoiceParse.Cmd c = VoiceParse.parse(p);
+            boolean ok = c != null && c.kind.equals("split_end");
+            if (!ok) fail++;
+            System.out.println((ok ? "ok   " : "FAIL ") + p + "  →  " + (c == null ? "null" : c.kind) + "  (ต้องได้ split_end)");
+        }
+        for (String p : new String[]{"แบ่งจอ ยูทูป กับ แมพ", "แบ่งจอ"}) {
+            VoiceParse.Cmd c = VoiceParse.parse(p);
+            boolean ok = c != null && c.kind.equals("split") && (p.equals("แบ่งจอ") ? c.app.isEmpty() : c.app.equals("ยูทูป|แมพ"));
+            if (!ok) fail++;
+            System.out.println((ok ? "ok   " : "FAIL ") + p + "  →  " + (c == null ? "null" : c.kind + "[" + c.app + "]") + "  (ต้องได้ split เหมือนเดิม)");
+        }
+
         int s1 = VoiceParse.score("ยูทูป", "YouTube", "com.google.android.youtube");
         int s2 = VoiceParse.score("ยูทูป", "SmartTube", "org.smarttube.stable");
         int s3 = VoiceParse.score("smarttube", "SmartTube", "org.smarttube.stable");
@@ -62,6 +81,19 @@ public class VoiceParseTest {
         VoiceParse.Cmd any = VoiceParse.parseAny(Arrays.asList("สวัสดีครับ", "เปิดแอร์ครับ"));
         System.out.println("parseAny → " + any);
         if (any == null || !any.toString().equals("ac on")) fail++;
+
+        // โหมดสัตว์เลี้ยง → climate value 1 (on/off) ; แคมป์/ล่วงหน้าไม่ถูกกลืน
+        Object[][] pets = {
+            {"เปิดโหมดสัตว์เลี้ยง", true, 1}, {"ปิดโหมดสัตว์เลี้ยง", false, 1}, {"เปิดโหมดสุนัข", true, 1}, {"ปิดโหมดสุนัข", false, 1},
+            {"เปิดโหมดหมา", true, 1}, {"ปิดโหมดหมา", false, 1}, {"dog mode on", true, 1}, {"turn off dog mode", false, 1},
+            {"pet mode", true, 1}, {"หยุดโหมดสัตว์เลี้ยง", false, 1}, {"เปิดโหมดแคมป์", true, 2}, {"เปิดแอร์ล่วงหน้า", true, 0},
+        };
+        for (Object[] t : pets) {
+            VoiceParse.Cmd c = VoiceParse.parse((String) t[0]);
+            boolean ok = c != null && c.kind.equals("climate") && c.on == (Boolean) t[1] && c.value == (Integer) t[2];
+            if (!ok) fail++;
+            System.out.println((ok ? "ok   " : "FAIL ") + t[0] + "  →  " + (c == null ? "null" : c.kind + " on=" + c.on + " value=" + c.value));
+        }
 
         System.out.println(fail == 0 ? "ผ่านทั้งหมด" : "ไม่ผ่าน " + fail + " ข้อ");
         System.exit(fail == 0 ? 0 : 1);

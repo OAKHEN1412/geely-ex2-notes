@@ -6,14 +6,13 @@ import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
-import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.SparseArray;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.GridLayout;
@@ -27,19 +26,22 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * ช่องแบ่งจอที่ว่าง (แอพในช่องถูกปิด/crash/เปิดไม่ขึ้น) → แสดงตารางแอพในกรอบของช่องนั้น
- * แตะแอพ = เปิดแอพนั้นเข้าช่องเดิม · ✕ = ปิดตัวเลือก (ช่องว่างเป็นพื้นดำ)
- * รายชื่อ+ไอคอนโหลดเบื้องหลังครั้งเดียวแล้วเก็บไว้ (บนจอรถโหลด ~5 วิ)
+ * ช่องแบ่งจอที่ว่าง (กดแบ่งจอใหม่ / แอพในช่องถูกปิด/crash/เปิดไม่ขึ้น) → แสดงตารางแอพในกรอบของช่องนั้น
+ * แตะแอพ = เปิดแอพนั้นเข้าช่องเดิม — ตัวเลือกค้างอยู่จนผู้เรียกปิดเอง (หน้าต่างแอพขึ้นแล้ว) ไม่ให้เห็นหน้าหลักแวบ
+ * ✕ = ผู้เรียกตัดสิน (แบ่งจอ 2 ช่อง: จบแบ่งจอ อีกแอพเต็มจอ · ชุดหลายช่อง: ปิดแค่ตัวเลือก)
+ * เลื่อนเข้าจากขอบขวาด้วย ViewPropertyAnimator (RenderThread ไม่มีงาน Java ต่อเฟรม) · เป้าแตะใหญ่ (จอรถ)
+ * หน้าตาตาม OakUi (ดีไซน์หน้าหลัก Tesla): พื้นดำ OLED, หัวข้อ + ปุ่มปิดแคปซูล 64dp, ช่องแอปโปร่งใสกดแล้วเป็นพื้นปุ่ม
+ * รายชื่อ+ไอคอนโหลดเบื้องหลังครั้งเดียวแล้วเก็บไว้ (บนรถโหลด ~5 วิ → preload ตอนเปิดเมนู ☰ / เริ่มแบ่งจอ)
  */
 final class SlotPicker {
-    interface OnPick { void pick(int slot, ComponentName cn); }
+    interface OnPick { void pick(int slot, ComponentName cn); void close(int slot); }
+    static final long SLIDE_MS = 260;
 
     private static final class Entry {
         final ComponentName cn; final Drawable icon; final String label;
         Entry(ComponentName cn, Drawable icon, String label) { this.cn = cn; this.icon = icon; this.label = label; }
     }
 
-    private static final int BG = 0xFF1B1C1E, CARD = 0xFF2A2B2E, CLAY = 0xFFD97757, CREAM = 0xFFF2EFE9, MUTED = 0xFF9AA0A6;
     private static volatile List<Entry> sCache;
     private static boolean sLoading;
     private static final List<Runnable> sWaiting = new ArrayList<Runnable>();
@@ -87,50 +89,47 @@ final class SlotPicker {
     static boolean showing(int slot) { return sViews.get(slot) != null; }
 
     /** เรียกบน main thread · exclude = แพ็กเกจที่อยู่ในช่องอื่นแล้ว (ไม่ให้เลือกซ้ำ — จะไปดึงหน้าต่างเดิมมา) */
-    static void show(final Context app, final int slot, final Rect r, final Set<String> exclude, final OnPick cb) {
+    static void show(final Context app, final int slot, final Rect r, final Set<String> exclude, final OnPick cb, boolean slideIn) {
         remove(app, slot);
         final WindowManager wm = (WindowManager) app.getSystemService(Context.WINDOW_SERVICE);
-        FrameLayout root = new FrameLayout(app);
-        root.setBackgroundColor(BG);
-        LinearLayout col = new LinearLayout(app);
+        final FrameLayout root = new FrameLayout(app);   // โปร่งใส — ตัว panel ข้างในเลื่อนเข้า
+        final LinearLayout col = new LinearLayout(app);
+        col.setBackgroundColor(OakUi.BG);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(dp(app, 14), dp(app, 12), dp(app, 14), dp(app, 12));
+        col.setPadding(dp(app, OakUi.EDGE), dp(app, 24), dp(app, OakUi.EDGE), dp(app, 16));
         root.addView(col, new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout head = new LinearLayout(app);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = new TextView(app);
-        title.setText("เลือกแอพสำหรับช่องนี้");
-        title.setTextColor(CLAY);
-        title.setTextSize(18);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView x = new TextView(app);
-        x.setText("✕");
-        x.setTextColor(CREAM);
-        x.setTextSize(20);
-        x.setGravity(Gravity.CENTER);
-        x.setBackground(round(app, CARD));
-        x.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { remove(app, slot); } });
-        head.addView(x, new LinearLayout.LayoutParams(dp(app, 48), dp(app, 48)));
+        LinearLayout titles = new LinearLayout(app);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        TextView title = OakUi.text(app, "เลือกแอปฝั่งนี้", 26, OakUi.TXT, OakUi.medium());
+        title.setIncludeFontPadding(true);
+        titles.addView(title);
+        TextView sub = OakUi.text(app, "แตะแอปเพื่อเปิดในช่องนี้", 16, OakUi.TXT2, OakUi.regular());
+        sub.setIncludeFontPadding(true);
+        LinearLayout.LayoutParams subl = new LinearLayout.LayoutParams(-2, -2);
+        subl.topMargin = dp(app, 4);
+        titles.addView(sub, subl);
+        head.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
+        View x = OakUi.pill(app, OakUi.Ic.CLOSE, "ปิด", false, new View.OnClickListener() { public void onClick(View v) { cb.close(slot); } });
+        head.addView(x, new LinearLayout.LayoutParams(-2, dp(app, OakUi.BTN_H)));
         col.addView(head);
 
         final ScrollView scroll = new ScrollView(app);
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, 0, 1);
-        sl.topMargin = dp(app, 10);
+        sl.topMargin = dp(app, OakUi.GAP);
         col.addView(scroll, sl);
 
-        final int cellW = dp(app, 112);
-        final int cols = Math.max(1, (r.width() - dp(app, 28)) / (cellW + dp(app, 8)));
+        final int cellW = dp(app, 160);
+        final int cols = Math.max(1, (r.width() - dp(app, OakUi.EDGE * 2)) / (cellW + dp(app, 8)));
         final Runnable fill = new Runnable() {
             public void run() {
                 scroll.removeAllViews();
                 List<Entry> list = sCache;
                 if (list == null) {
-                    TextView t = new TextView(app);
-                    t.setText("กำลังโหลดรายชื่อแอพ…");
-                    t.setTextColor(MUTED);
-                    t.setTextSize(15);
+                    TextView t = OakUi.text(app, "กำลังโหลดรายชื่อแอป…", 18, OakUi.TXT2, OakUi.regular());
+                    t.setIncludeFontPadding(true);
                     scroll.addView(t);
                     return;
                 }
@@ -140,7 +139,12 @@ final class SlotPicker {
                     if (exclude != null && exclude.contains(e.cn.getPackageName())) continue;
                     View cell = cell(app, e);
                     cell.setOnClickListener(new View.OnClickListener() {
-                        public void onClick(View v) { remove(app, slot); cb.pick(slot, e.cn); }
+                        public void onClick(View v) {
+                            if (sPicked) return;   // กันแตะซ้ำระหว่างรอแอพขึ้น
+                            sPicked = true;
+                            v.setAlpha(0.5f);
+                            cb.pick(slot, e.cn);   // ตัวเลือกยังค้างอยู่ — ผู้เรียกปิดเมื่อหน้าต่างแอพพร้อม
+                        }
                     });
                     GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
                     lp.width = cellW;
@@ -155,12 +159,32 @@ final class SlotPicker {
 
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(r.width(), r.height(),
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                PixelFormat.OPAQUE);
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,   // ตารางแอพ+แอนิเมชันเลื่อนเข้า: ต้องวาดด้วย GPU (ซอฟต์แวร์ = กระตุกบนรถ)
+                PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.START;
         lp.x = r.left;
         lp.y = r.top;
-        try { wm.addView(root, lp); sViews.put(slot, root); TapExclude.apply(root, lp); } catch (Throwable ignored) {}
+        sPicked = false;
+        if (slideIn) col.setTranslationX(r.width());   // เริ่มนอกกรอบขวา (ถูกตัดโดยขอบหน้าต่าง = เลื่อนเข้าจากขอบจอ)
+        try {
+            wm.addView(root, lp); sViews.put(slot, root); TapExclude.apply(root, lp);
+            if (slideIn) col.animate().translationX(0).setDuration(SLIDE_MS)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).start();
+        } catch (Throwable ignored) {}
+    }
+
+    private static volatile boolean sPicked;
+
+    /** ผู้เรียกให้เลือกใหม่ได้อีก (เปิดแอพที่เลือกไม่สำเร็จ) */
+    static void rearm() {
+        sPicked = false;
+        for (int i = 0; i < sViews.size(); i++) fadeBack(sViews.valueAt(i));
+    }
+
+    private static void fadeBack(View v) {
+        if (v instanceof ViewGroup) { ViewGroup g = (ViewGroup) v; for (int i = 0; i < g.getChildCount(); i++) fadeBack(g.getChildAt(i)); }
+        else v.setAlpha(1f);
     }
 
     /** เรียกบน main thread */
@@ -187,28 +211,20 @@ final class SlotPicker {
         LinearLayout c = new LinearLayout(app);
         c.setOrientation(LinearLayout.VERTICAL);
         c.setGravity(Gravity.CENTER_HORIZONTAL);
-        c.setPadding(dp(app, 6), dp(app, 10), dp(app, 6), dp(app, 8));
-        c.setBackground(round(app, CARD));
+        c.setPadding(dp(app, 8), dp(app, 16), dp(app, 8), dp(app, 14));
+        c.setBackground(OakUi.pressBg(app, 0, OakUi.FILL, OakUi.R_BTN));   // โปร่งใส กดแล้วเป็นพื้นปุ่ม (จาง 120ms)
         ImageView iv = new ImageView(app);
         iv.setImageDrawable(e.icon);
-        c.addView(iv, new LinearLayout.LayoutParams(dp(app, 52), dp(app, 52)));
-        TextView tv = new TextView(app);
-        tv.setText(e.label);
-        tv.setTextColor(CREAM);
-        tv.setTextSize(13);
+        c.addView(iv, new LinearLayout.LayoutParams(dp(app, 76), dp(app, 76)));
+        TextView tv = OakUi.text(app, e.label, 17, OakUi.TXT, OakUi.regular());
+        tv.setIncludeFontPadding(true);
         tv.setGravity(Gravity.CENTER);
         tv.setMaxLines(2);
+        tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-1, -2);
-        tl.topMargin = dp(app, 6);
+        tl.topMargin = dp(app, 10);
         c.addView(tv, tl);
         return c;
-    }
-
-    private static GradientDrawable round(Context app, int color) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(color);
-        g.setCornerRadius(dp(app, 12));
-        return g;
     }
 
     private static int dp(Context c, int v) { return (int) (v * c.getResources().getDisplayMetrics().density + 0.5f); }

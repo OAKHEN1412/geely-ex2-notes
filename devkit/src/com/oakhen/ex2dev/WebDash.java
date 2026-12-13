@@ -469,6 +469,12 @@ final class WebDash {
             json(out, ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"error\":\"camera\"}");
             return;
         }
+        if (r.method.equals("POST") && p.equals("/api/split")) {   // แบ่งจอจากมือถือ/ทดสอบ: apps=pkg/cls|pkg/cls · quick=1 (แอพหน้าจอ+ตัวเลือก) · last=1 · end=1
+            if (!parked()) { json(out, 409, "{\"error\":\"moving\"}"); return; }
+            String res = SplitScreen.webCommand(sApp, r.form.get("apps"), r.form.get("quick"), r.form.get("last"), r.form.get("end"));
+            json(out, res == null ? 200 : 400, res == null ? "{\"ok\":true}" : "{\"error\":\"" + res + "\"}");
+            return;
+        }
         if (p.startsWith("/api/avm/")) { avm(r, p, out); return; }   // จับภาพ/อัดกล้องรอบคันจากหน้าจอ (docs/19)
         if (p.startsWith("/api/cam/")) { cam(r, p, out); return; }
         if (p.startsWith("/api/ai/")) { ai(r, p, out); return; }   // ภาพ AI สด: proxy แอป com.oakhen.perception (127.0.0.1:47811)   // กล้องติดรถจากกล้องตัวรถ ไม่ขึ้นจอ (CarCam, docs/19 เฟส 5)
@@ -477,10 +483,23 @@ final class WebDash {
             return;
         }
         if (r.method.equals("GET") && p.equals("/api/apps")) { json(out, 200, new org.json.JSONArray(VoiceCmd.appLabels(sApp)).toString()); return; }
+        if (r.method.equals("POST") && p.equals("/api/nav")) {   // ส่งปลายทางจากมือถือ (iOS Shortcut/curl): form url=|text=|q= → ลิงก์ Google/Apple Maps · ชื่อ · lat,lng · ผ่านด่าน token ด้านบนแล้ว
+            String u = r.form.get("url"), tx = r.form.get("text"), q = r.form.get("q");
+            String in = ((tx == null ? "" : tx.trim()) + "\n" + (u == null ? "" : u.trim()) + "\n" + (q == null ? "" : q.trim())).trim();
+            if (in.isEmpty()) { json(out, 400, "{\"error\":\"empty\"}"); return; }
+            PhoneDest.Result pr = PhoneDest.handleText(sApp, in);
+            if (pr == null) pr = PhoneDest.handleText(sApp, "/nav " + in.replace('\n', ' '));   // ข้อความล้วน ๆ = ชื่อสถานที่
+            if (pr == null) { json(out, 400, "{\"error\":\"no_dest\"}"); return; }
+            Log.i(TAG, "POST /api/nav → " + pr.state);
+            json(out, pr.ok ? 200 : pr.name.isEmpty() ? 400 : 502,
+                    new org.json.JSONObject().put(pr.ok ? "state" : "error", pr.ok ? pr.state : pr.name.isEmpty() ? "no_dest" : "maps").put("name", pr.name).put("message", pr.text).toString());
+            return;
+        }
         if (r.method.equals("POST") && p.equals("/api/cmd")) {
             final VoiceParse.Cmd c;
             try { c = VoiceCmd.cmd(String.valueOf(r.form.get("kind")), r.form.get("value")); }
             catch (Throwable t) { json(out, 400, new org.json.JSONObject().put("error", String.valueOf(t.getMessage())).toString()); return; }
+            if ((c.kind.equals("split") || c.kind.equals("split_last") || c.kind.equals("split_end")) && !r.local && !parked()) { json(out, 409, "{\"error\":\"moving\"}"); return; }   // แบ่งจอจากมือถือขณะขับ = ห้าม (เหมือน /api/split)
             String res = VoiceCmd.isNav(c) ? VoiceCmd.exec(sApp, c)   // ต่อเน็ต: รันในเธรดของ request เอง
                     : onVhal(new Job() { public String run() { return VoiceCmd.exec(sApp, c); } });
             Log.i(TAG, "คำสั่ง " + c + (r.local ? " (ex2)" : "") + " → " + res);

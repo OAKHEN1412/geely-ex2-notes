@@ -18,6 +18,9 @@ import java.lang.ref.WeakReference;
  * พื้นหลังดำเต็มจอใต้หน้าต่างแบ่งจอ — ไม่ให้เห็นวอลเปเปอร์ตามช่อง/แถบบน
  * หน้าต่าง freeform อยู่เหนือ stack fullscreen เสมอ → activity นี้ (fullscreen) อยู่ข้างหลังพอดี
  * ถ้าปิดหน้าต่างหมดจะเห็นหน้านี้: แตะ = กลับหน้าหลัก
+ *
+ * ตอนนี้ใช้เฉพาะชุด CarPlay (กรอบไม่เต็มพื้นที่ ต้องมีพื้นรอง) · ชุดแบ่งจอธรรมดา/quick split ไม่เปิดหน้านี้แล้ว:
+ * เปิดเต็มจอทับแอพที่กำลังย่อ = แอพโดน onStop (เพลงหยุด) — ดู DESIGN NOTE ใน SplitScreen
  */
 public class SplitBackdropActivity extends Activity {
     private static WeakReference<SplitBackdropActivity> sCurrent;

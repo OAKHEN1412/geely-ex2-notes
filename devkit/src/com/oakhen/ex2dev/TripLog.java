@@ -86,7 +86,22 @@ final class TripLog {
                 Log.i(TAG, "บันทึก " + line);
             }
         }
-        Prefs.of(app).edit().putString(K_STATE, sState.save()).apply();
+        // เดิมเขียน prefs ทุก tick (5 วิ/30 วิ) แม้จอดอยู่ — save() มี lastAt ที่เปลี่ยนทุกรอบ = rewrite ไฟล์ XML ทั้งก้อนทุกครั้ง
+        // lastAt อ่านเฉพาะตอน active (ตรวจช่องว่างหลัง process ตาย) → ตอนไม่ active เขียนเฉพาะเมื่อฟิลด์อื่นเปลี่ยน
+        String st = sState.save();
+        String key = sState.active ? null : stateKey(st);
+        if (key == null || !key.equals(sSavedKey) || !ev.isEmpty()) {
+            Prefs.of(app).edit().putString(K_STATE, st).apply();
+            sSavedKey = key;
+        }
+    }
+
+    private static String sSavedKey;
+
+    /** save() ตัดฟิลด์ lastAt (ลำดับที่ 3) ออก */
+    private static String stateKey(String st) {
+        int a = st.indexOf(','), b = a < 0 ? -1 : st.indexOf(',', a + 1), c = b < 0 ? -1 : st.indexOf(',', b + 1);
+        return c < 0 ? st : st.substring(0, b) + st.substring(c);
     }
 
     // ---------- ไฟล์ ----------

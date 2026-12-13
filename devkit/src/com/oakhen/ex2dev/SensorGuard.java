@@ -50,14 +50,53 @@ final class SensorGuard {
         Log.i(TAG, "ตัดเซ็นเซอร์ต่อเนื่องของ " + java.util.Arrays.toString(targets(app)) + " (สั่งซ้ำทุก " + REAPPLY_MS + " ms)");
         sLoop = new Runnable() {
             public void run() {
-                for (String p : targets(app)) {
-                    cmd("reset-uid-state", p);
-                    cmd("set-uid-state", p, "idle");
+                // จอดับ (รถหลับ/ไม่มีใครดูแผนที่) = ไม่ต้องสั่งซ้ำทุก 2 วิ · จอติดกลับ → receiver ด้านล่างสั่งทันที
+                boolean scr = true;
+                try { scr = ((android.os.PowerManager) app.getSystemService(Context.POWER_SERVICE)).isInteractive(); } catch (Throwable ignored) {}
+                if (scr) {
+                    for (String p : targets(app)) {
+                        cmd("reset-uid-state", p);
+                        cmd("set-uid-state", p, "idle");
+                    }
                 }
-                h.postDelayed(this, REAPPLY_MS);
+                h.postDelayed(this, scr ? REAPPLY_MS : IDLE_MS);
             }
         };
         h.post(sLoop);
+        if (!sScreenRx) {
+            sScreenRx = true;
+            try {
+                app.registerReceiver(new android.content.BroadcastReceiver() {
+                    public void onReceive(Context c, android.content.Intent i) {
+                        Runnable r = sLoop;
+                        if (r != null) { h.removeCallbacks(r); h.post(r); }
+                    }
+                }, new android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_ON));
+            } catch (Throwable t) { sScreenRx = false; Log.w(TAG, "screen receiver", t); }
+        }
+    }
+
+    private static boolean sScreenRx;
+    static final long IDLE_MS = 15000;   // คาบตรวจตอนจอดับ (แค่ดูสถานะจอ ไม่เรียก sensorservice)
+
+    // แคช reflection + binder — เดิมทุก 2 วิ × 2 คำสั่งทำ Class.forName/getMethod ใหม่ทั้งหมด (JIT ปิด = ช้า)
+    private static IBinder sBinder;
+    private static java.lang.reflect.Method sGetSvc, sShell;
+
+    private static synchronized IBinder sensorBinder() throws Exception {
+        if (sBinder != null && sBinder.isBinderAlive()) return sBinder;
+        if (sGetSvc == null) sGetSvc = Class.forName("android.os.ServiceManager").getMethod("getService", String.class);
+        sBinder = (IBinder) sGetSvc.invoke(null, "sensorservice");
+        return sBinder;
+    }
+
+    private static synchronized java.lang.reflect.Method shellMethod(IBinder b) throws Exception {
+        if (sShell == null || !sShell.getDeclaringClass().isInstance(b)) {
+            Class<?> cb = Class.forName("android.os.ShellCallback");
+            sShell = b.getClass().getMethod("shellCommand", FileDescriptor.class, FileDescriptor.class, FileDescriptor.class,
+                    String[].class, cb, ResultReceiver.class);
+        }
+        return sShell;
     }
 
     /** สถานะปัจจุบัน (ใช้ตรวจ) */
@@ -68,14 +107,11 @@ final class SensorGuard {
         ParcelFileDescriptor[] outPipe = null;
         ParcelFileDescriptor devNull = null;
         try {
-            IBinder b = (IBinder) Class.forName("android.os.ServiceManager")
-                    .getMethod("getService", String.class).invoke(null, "sensorservice");
+            IBinder b = sensorBinder();
             if (b == null) return "no sensorservice";
             outPipe = ParcelFileDescriptor.createPipe();
             devNull = ParcelFileDescriptor.open(new java.io.File("/dev/null"), ParcelFileDescriptor.MODE_READ_ONLY);
-            Class<?> cb = Class.forName("android.os.ShellCallback");
-            b.getClass().getMethod("shellCommand", FileDescriptor.class, FileDescriptor.class, FileDescriptor.class,
-                    String[].class, cb, ResultReceiver.class)
+            shellMethod(b)
                     .invoke(b, devNull.getFileDescriptor(), outPipe[1].getFileDescriptor(), outPipe[1].getFileDescriptor(),
                             args, null, new ResultReceiver(null));
             outPipe[1].close(); outPipe[1] = null;

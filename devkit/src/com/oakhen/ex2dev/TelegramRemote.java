@@ -17,6 +17,7 @@ import java.util.concurrent.TimeUnit;
  * คำสั่งจาก Telegram (สวิตช์ "สั่งรถผ่าน Telegram" · ค่าเริ่มปิด) + ตรวจหา chat ตอนจับคู่
  *  - long-poll getUpdates บนเธรด "ex2-tg-poll" ของตัวเอง เฉพาะตอนเปิดสวิตช์และจับคู่แล้ว
  *  - รับเฉพาะข้อความจาก chat id ที่จับคู่ไว้ — ห้องอื่นเงียบ (ไม่ตอบ ไม่บอกว่ามีบอท)
+ *  - ปลายทางจากมือถือ: หมุด/สถานที่ของ Telegram · ลิงก์ Google/Apple Maps · /nav ชื่อ · "ไป ชื่อ" → PhoneDest (นำทางบนจอรถ)
  *  - คำสั่ง: /status /ac on|off /temp 24 /fan 3 /charger /help · สั่งได้เฉพาะแอร์ ห้ามโหมดขับ/รีเจน/ระบบขับเคลื่อน
  *  - คำสั่งแอร์ที่ค้างนานเกิน 2 นาที (เน็ตรถหลุด/รถหลับ) ไม่ทำ กันแอร์เปิดเองทีหลัง
  *  - เขียนค่าแอร์ผ่าน Vhal.setAc/setFloat/setInt บนเธรด VHAL (รอผลด้วย latch)
@@ -41,6 +42,7 @@ final class TelegramRemote {
     /** เริ่ม/หยุดตามสวิตช์ + การจับคู่ (เรียกซ้ำได้) */
     static synchronized void apply(Context ctx) {
         final Context app = ctx.getApplicationContext();
+        try { PhoneDest.arm(app); } catch (Throwable t) { Log.w(TAG, "PhoneDest.arm", t); }   // ปลายทางที่ค้างจากมือถือ (รอจอรถติด)
         boolean want = Notify.ev(app, Notify.K_REMOTE) && Notify.paired(app);
         if (want && (sThread == null || !sThread.isAlive() || sStop)) {
             if (sThread != null && sThread.isAlive()) { sStop = true; cut(); }   // ตัวเก่ากำลังหยุด → เริ่มตัวใหม่แทน
@@ -186,7 +188,9 @@ final class TelegramRemote {
             return;
         }
         String text = m.optString("text", "").trim();
-        if (text.isEmpty()) return;
+        JSONObject venue = m.optJSONObject("venue");
+        JSONObject pin = venue != null && venue.optJSONObject("location") != null ? venue.optJSONObject("location") : m.optJSONObject("location");
+        if (text.isEmpty() && pin == null) return;
         long now = System.currentTimeMillis();
         synchronized (TelegramRemote.class) {   // กันสแปม: ≤ 20 คำสั่ง/นาที
             if (now - sCmdWindow > 60000) { sCmdWindow = now; sCmdCount = 0; }
@@ -198,6 +202,23 @@ final class TelegramRemote {
         int at = cmd.indexOf('@');
         if (at > 0) cmd = cmd.substring(0, at);
         String arg = w.length > 1 ? w[1].toLowerCase(Locale.US) : "";
+        // ปลายทางจากมือถือ: หมุด/สถานที่ หรือข้อความนำทาง (/nav, ไป, ลิงก์แผนที่, lat,lng) — คำสั่ง / อื่น ๆ ไปทางเดิม
+        if (pin != null || ((!cmd.startsWith("/") || cmd.equals("/nav")) && MapLinkParse.interpretable(text))) {
+            Log.i(TAG, "ปลายทางจากมือถือ (อายุ " + ageS + " วิ)");
+            if (ageS > PhoneDest.PENDING_MAX_MS / 1000) { Notify.sendNow(app, "⏱ ปลายทางนี้ค้างมา " + ageS / 60 + " นาที — ไม่ทำ ส่งใหม่อีกครั้งได้"); return; }
+            final JSONObject fpin = pin; final String ftext = text;
+            final String vname = venue != null ? venue.optString("title", "") : "";
+            new Thread(() -> {   // ตามลิงก์สั้น = ต่อเน็ต → ไม่บล็อกเธรด poll
+                String rep;
+                try {
+                    PhoneDest.Result r = fpin != null ? PhoneDest.handlePin(app, fpin.optDouble("latitude", Double.NaN), fpin.optDouble("longitude", Double.NaN), vname)
+                            : PhoneDest.handleText(app, ftext);
+                    rep = r == null ? null : r.text;
+                } catch (Throwable t) { Log.w(TAG, "nav", t); rep = "⚠️ นำทางไม่สำเร็จ"; }
+                if (rep != null) { String e = Notify.sendNow(app, rep); if (e != null) Log.w(TAG, "ตอบไม่ได้: " + e); }
+            }, "ex2-tg-nav").start();
+            return;
+        }
         Log.i(TAG, "คำสั่ง " + cmd + " " + arg + " (อายุ " + ageS + " วิ)");
         String reply;
         switch (cmd) {
@@ -231,6 +252,7 @@ final class TelegramRemote {
                 + "/fan 3 — ระดับพัดลม (1–7)\n"
                 + "/charger — ที่ชาร์จใกล้รถ (ลิงก์ Google Maps)\n"
                 + "/cam — ภาพรอบรถ 4 มุมจากกล้องตัวรถ (/cam หน้า | หลัง | ซ้าย | ขวา)\n"
+                + "🧭 ส่งปลายทางไปรถ: แชร์หมุด/ลิงก์ Google Maps/Apple Maps มาที่แชทนี้ · /nav ชื่อสถานที่ · ไป ชื่อสถานที่ (จอรถดับ = จำไว้ 2 ชม.)\n"
                 + "ใช้ได้เมื่อจอรถเปิด/ตื่นและมีเน็ต (กล้องต้องรถไม่หลับ) · สั่งได้เฉพาะแอร์";
     }
 

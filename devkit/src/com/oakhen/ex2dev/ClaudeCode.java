@@ -15,13 +15,13 @@ import java.util.concurrent.Executors;
  *    OAKHEN เก็บแค่ "ตั้งแล้ว" + 4 ตัวท้าย ไม่เก็บ token
  *  - คำสั่ง `ex2` ใน Termux = สั่งรถผ่าน OAKHEN ทาง 127.0.0.1:8088 ด้วย token ภายในเครื่อง (ใช้ได้เฉพาะ loopback)
  *  - permission mode = auto (Claude Code ใน Termux มีสิทธิ์แค่แอปธรรมดา: เรียก su ไม่ได้ — ยืนยันบนรถ 30 พ.ย.)
- *  - เสียง: claude -p ข้อความ (stdin) --permission-mode dontAsk --allowedTools "Bash(ex2 *),WebSearch,WebFetch" → ฟองคำตอบ/พูด
- *    (สมองหลักของคำสั่งเสียงทั้งสองปุ่ม — ดู VoiceRoute · ใช้ได้แค่ ex2 + ค้นเว็บ · log tag EX2CC มีเวลาแยกส่วน)
+ *  - เสียง: claude -p ข้อความ (stdin) --permission-mode dontAsk --allowedTools VOICE_TOOLS (สิทธิ์เต็มใน Termux ตั้งแต่ 10 ธ.ค.) → ฟองคำตอบ/พูด
+ *    (สมองหลักของคำสั่งเสียงทั้งสองปุ่ม — ดู VoiceRoute · thinking ปิด · log tag EX2CC มีเวลาแยกส่วน)
  *  - เปิด claude ใน Termux เอง: ค่าเริ่ม auto mode (~/.claude/settings.json defaultMode)
  */
 final class ClaudeCode {
     static final String TAG = "EX2CC";
-    static final String K_SET = "cc_token_set", K_HINT = "cc_token_hint", K_CHECK = "cc_last_check";
+    static final String K_SET = "cc_token_set", K_HINT = "cc_token_hint", K_CHECK = "cc_last_check", K_SETUP_VER = "cc_setup_ver";
     private static final ExecutorService POOL = Executors.newSingleThreadExecutor();
 
     private ClaudeCode() {}
@@ -142,7 +142,10 @@ final class ClaudeCode {
 
     /** เวลา (วิ) ที่ Claude Code ถูกตัดทิ้งเองใน Termux ตอนสั่งผ่านเสียง — สั้นกว่าเวลารอฝั่งแอปนิดหน่อย กัน process ค้างกินแบต */
     static final int VOICE_TIMEOUT_S = 24;
-    static final String VOICE_TOOLS = "Bash(ex2 *),WebSearch,WebFetch";
+    /** สิทธิ์เต็ม (ผู้ใช้สั่ง 10 ธ.ค.): ทุก tool ใน Termux โดยไม่ถาม — ยังไม่มี root เพราะ Termux เรียก su ไม่ได้ · ข้อห้ามเรื่องการขับขี่อยู่ใน VOICE_PROMPT */
+    static final String VOICE_TOOLS = "Bash,Read,Write,Edit,Glob,Grep,WebSearch,WebFetch";
+    /** ตอบเร็ว: ปิด extended thinking + ไม่ยิง telemetry/เช็กอัปเดตตอนเริ่ม (เสียง = คำสั่งสั้น) */
+    static final String VOICE_ENV = "MAX_THINKING_TOKENS=0 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 ";
 
     /** คำสั่ง shell ที่รันใน Termux (ข้อความผู้ใช้เข้าทาง stdin) — แยกออกมาให้ทดสอบ/อ่านง่าย */
     static String command(boolean voice) {
@@ -150,7 +153,7 @@ final class ClaudeCode {
         // ccms = เวลา claude จริง (วัดในเครื่อง) พิมพ์ลง stderr เพื่อแยกจากเวลา Termux/RUN_COMMAND ที่ใช้ไปเปล่า ๆ
         String claude = "claude -p --output-format json --permission-mode dontAsk --max-turns 8 --model haiku"
                 + (voice ? " --append-system-prompt " + shellQuote(VOICE_PROMPT) + " --allowedTools '" + VOICE_TOOLS + "'" : "");
-        return "cd ~/ex2 && S=$(date +%s%N); " + (voice ? "timeout -k 2 " + VOICE_TIMEOUT_S + " " : "") + claude
+        return "cd ~/ex2 && S=$(date +%s%N); " + (voice ? VOICE_ENV + "timeout -k 2 " + VOICE_TIMEOUT_S + " " : "") + claude
                 + "; R=$?; echo \"ccms=$(( ($(date +%s%N)-S)/1000000 ))\" >&2; exit $R";
     }
 
@@ -199,6 +202,13 @@ final class ClaudeCode {
         POOL.execute(new Runnable() {
             public void run() {
                 long t = SystemClock.elapsedRealtime();
+                // ex2/CLAUDE.md ใน Termux ไม่อัปเดตเองตอนลง OAKHEN ใหม่ → เนื้อหาเปลี่ยน (เช่นเพิ่ม ex2 split) = ติดตั้งซ้ำครั้งเดียว
+                String ver = Integer.toHexString((ClaudeCodeText.EX2 + ClaudeCodeText.CLAUDE_MD).hashCode());
+                if (!ver.equals(Prefs.of(app).getString(K_SETUP_VER, null))) {
+                    TermuxRun.Result s = setup(app, WebDash.localToken(app));
+                    Log.i(TAG, "re-setup ex2 " + ver + " → " + (s.ok() ? "ok" : s.toString()));
+                    if (s.ok()) Prefs.of(app).edit().putString(K_SETUP_VER, ver).apply();
+                }
                 TermuxRun.Result r = TermuxRun.run(app, "cd ~/ex2 && timeout 20 claude --version", null, 25000);
                 Log.i(TAG, "warm " + (SystemClock.elapsedRealtime() - t) + "ms → " + (r.ok() ? r.out.trim() : r.toString()));
             }

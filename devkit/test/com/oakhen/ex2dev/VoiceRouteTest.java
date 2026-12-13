@@ -89,11 +89,24 @@ public class VoiceRouteTest {
         eq(planVa("เปิดเพลงสบายๆ", true, false, false).get(0), "CLAUDE", "VA เปิดเพลงสบายๆ (ค้นเพลง → Claude)");
         eq(planVa("เปิดยูทูป", true, false, false).get(0), "LOCAL", "VA เปิดยูทูป");
         eq(planVa("ร้อนจังเลยแอร์ไม่เย็นเลย", true, false, false).get(0), "CLAUDE", "VA ประโยคบ่นยาว");
-        eq(planVa("แบ่งจอยูทูปกับแผนที่", true, false, false).get(0), "CLAUDE", "VA แบ่งจอ (ยาวเกิน 16) → Claude แต่สำรอง KEYWORD");
-        check(planVa("แบ่งจอยูทูปกับแผนที่", true, false, false).contains(VoiceRoute.Route.KEYWORD), "VA แบ่งจอ: KEYWORD อยู่ในสายสำรอง");
+        eq(planVa("แบ่งจอยูทูปกับแผนที่", true, false, false).get(0), "LOCAL", "VA แบ่งจอ (ยาวเกิน 16 ก็ได้) → LOCAL ก่อน (10 ธ.ค.)");
+        check(planVa("แบ่งจอยูทูปกับแผนที่", true, false, false).contains(VoiceRoute.Route.CLAUDE), "VA แบ่งจอ: ไม่เจอแอป → Claude สำรอง");
+
+        for (String p : new String[]{"แบ่งจอเดิม", "กลับไปแบ่งจอ", "แบ่งจอเหมือนเดิม"}) {
+            eq(planVa(p, true, false, false).get(0), "LOCAL", "VA " + p + " → LOCAL ก่อน Claude");
+            eq(planCmd(p, true, false).get(0), "LOCAL", "VoiceCmd " + p + " → LOCAL ก่อน Claude");
+            eq(planCmd(p, false, false), "[LOCAL, NONE]", "VoiceCmd " + p + " ไม่มี Claude");
+        }
+        check(VoiceRoute.isFast("แบ่งจอเดิมที่เคยแบ่งไว้ก่อนหน้านี้ตอนขับมา", true, "split_last"), "split_last fast ไม่จำกัดความยาว");
+        check(VoiceRoute.isFast("แบ่งจอเดิม", true, "SPLIT_LAST"), "SPLIT_LAST (ชื่อ Kind) fast");
+        check(VoiceRoute.isFast("ปิดแบ่งจอ", true, "split_end") && VoiceRoute.isFast("ปิดแบ่งจอ", true, "SPLIT_END"), "split_end fast");
+        eq(planVa("ปิดแบ่งจอ", true, false, false).get(0), "LOCAL", "VA ปิดแบ่งจอ → LOCAL");
+        eq(planVa("แบ่งจอยูทูปกับแผนที่", true, false, false).get(0), "LOCAL", "VA แบ่งจอ ยังเป็น LOCAL (ไม่ถูกแบ่งจอเดิมแย่ง)");
 
         System.out.println("--- ตัวขยายคำ / ขอบเขต 16 ตัวอักษร ---");
         check(VoiceRoute.isFast("เปิดแอร์", true, "ac"), "isFast เปิดแอร์");
+        check(VoiceRoute.isFast("เปิด YouTube และแบ่งหน้าจอเปิด Map", true, "split"), "แบ่งจอยาวก็ fast");
+        check(VoiceRoute.isFast("เปิด YouTube และแบ่งหน้าจอเปิด Map", true, "SPLIT"), "แบ่งจอ (ชื่อ Kind) fast");
         check(!VoiceRoute.isFast("เปิดแอร์", false, null), "ไม่ match = ไม่ fast");
         check(VoiceRoute.isFast("เปิด แอร์", true, "ac"), "เว้นวรรคไม่นับ");
         check(!VoiceRoute.isFast("เปิดแอร์ให้หน่อยครับผมร้อนมาก", true, "ac"), "ยาวเกิน 16");

@@ -19,7 +19,7 @@ import android.widget.TextView;
  * แตะนอกแผง = ปิด
  */
 final class QuickPanel {
-    private static final int BG = 0xF21B1C1E, CARD = 0xFF2A2B2E, ON = 0xFFD97757, CREAM = 0xFFF2EFE9, MUTED = 0xFF9AA0A6;
+    private static final int BG = OakUi.SURFACE, CARD = OakUi.FILL, ON = OakUi.ACC, CREAM = OakUi.TXT, MUTED = OakUi.TXT2;   // สีชุด OakUi
     private static View sView;
     private static Handler sMain;
 
@@ -52,14 +52,15 @@ final class QuickPanel {
         root.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(BG);
-        bg.setCornerRadius(dp(app, 18));
+        bg.setCornerRadius(dp(app, OakUi.R_CARD));
+        bg.setStroke(Math.max(1, dp(app, 1)), OakUi.ISLAND_EDGE);   // ขอบบางแบบ island
         root.setBackground(bg);
         int p = dp(app, 18);
         root.setPadding(p, p, p, p);
 
         LinearLayout head = new LinearLayout(app);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = text(app, "ควบคุมรถ", 20, ON);
+        TextView title = text(app, "ควบคุมรถ", 20, CREAM);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         TextView x = pill(app, "✕", false);
@@ -271,7 +272,7 @@ final class QuickPanel {
         g.setColor(on ? ON : CARD);
         g.setCornerRadius(t.getResources().getDisplayMetrics().density * 12);
         t.setBackground(g);
-        t.setTextColor(on ? 0xFF1B1C1E : CREAM);
+        t.setTextColor(on ? OakUi.ON_ACC : CREAM);
     }
 
     private static TextView pill(Context app, String s, boolean on) {

@@ -12,7 +12,7 @@ import android.os.SystemClock;
 import android.view.View;
 
 /**
- * ตัวการ์ตูนของผู้ช่วยสั่งเสียง (วาดเองด้วย Canvas — หุ่นยนต์ก้อนกลมสีส้มดินเผา หน้าจอดำ ตากลม มีเสาอากาศ + หูฟัง)
+ * ตัวการ์ตูนของผู้ช่วยสั่งเสียง (วาดเองด้วย Canvas — หุ่นยนต์ก้อนกลมสีฟ้า Tesla (OakUi.ACC) หน้าจอดำ ตากลม มีเสาอากาศ + หูฟัง)
  * 4 สถานะ: ฟัง (เด้งเบา ๆ + วงคลื่นขยาย + ปากกลมตามระดับเสียง) · คิด (ลูกตากลอก + เสาอากาศกะพริบ) ·
  *          พูด (ปากขยับ) · เสร็จ (ตายิ้ม ^ ^) · ผิดพลาด (ตา × ปากเบะ)
  * วนวาดต่อเนื่องเฉพาะตอนติดอยู่บนจอ (postInvalidateOnAnimation) · ทุกเมธอดเรียกบน main thread
@@ -20,7 +20,7 @@ import android.view.View;
 final class VoiceMascot extends View {
     static final int LISTENING = 0, THINKING = 1, SPEAKING = 2, DONE = 3, ERROR = 4;
 
-    private static final int CLAY = 0xFFD97757, CLAY_DK = 0xFFB85F42, DARK = 0xFF1B1C1E, CREAM = 0xFFF2EFE9;
+    private static final int CLAY = OakUi.ACC, CLAY_DK = 0xFF2C4FA8, DARK = 0xFF0B0C0E, CREAM = OakUi.TXT;   // สีชุด OakUi
 
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF r = new RectF();
@@ -183,7 +183,7 @@ final class VoiceMascot extends View {
         }
     }
 
-    /** กรอบพูด (ลูกโป่ง) สีครีม มีหางชี้ไปทางตัวการ์ตูนทางขวา — ใช้เป็นพื้นของข้อความ */
+    /** กรอบพูด (ลูกโป่ง) สีพื้นปุ่ม OakUi ขอบบาง มีหางชี้ไปทางตัวการ์ตูนทางขวา — ใช้เป็นพื้นของข้อความ */
     static final class BubbleBg extends Drawable {
         private final Paint bp = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rect = new RectF();
@@ -191,8 +191,8 @@ final class VoiceMascot extends View {
         private final float radius, tailW;
 
         BubbleBg(float density) {
-            radius = 16 * density; tailW = 10 * density;
-            bp.setColor(0xF5F2EFE9);
+            radius = 24 * density; tailW = 10 * density;
+            bp.setColor(0xF51C1D21);   // OakUi.FILL 96%
         }
 
         /** เว้นขอบขวาให้หาง */

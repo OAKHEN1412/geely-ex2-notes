@@ -22,6 +22,7 @@ final class ReverseWatch {
     static final int GEAR_REVERSE = 2;
 
     private static Object sCar, sCpm;
+    private static Method sGetInt;
 
     private ReverseWatch() {}
 
@@ -39,7 +40,8 @@ final class ReverseWatch {
         int errors = 0;
         for (int prop : new int[]{GEAR_SELECTION, CURRENT_GEAR}) {
             try {
-                Method m = cpm.getClass().getMethod("getIntProperty", int.class, int.class);
+                Method m = sGetInt;   // แคช — เรียกทุก 250 ms ตอนจอดับ/overlay แอร์ (เดิม getMethod ใหม่ทุกครั้ง · JIT ปิด = ช้า)
+                if (m == null || !m.getDeclaringClass().isInstance(cpm)) sGetInt = m = cpm.getClass().getMethod("getIntProperty", int.class, int.class);
                 int v = (Integer) m.invoke(cpm, prop, 0);
                 if (v != 0) return v;
             } catch (Throwable t) {

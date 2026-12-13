@@ -86,6 +86,8 @@ def main():
     case(['media', 'next'], **cmd('media', 'next'))
     case(['open', 'ยูทูป'], **cmd('open', 'ยูทูป'))
     case(['open', 'YouTube', 'Music'], **cmd('open', 'YouTube Music'))
+    case(['split', 'last'], **cmd('split', 'last'))
+    case(['split', 'YouTube|Maps'], **cmd('split', 'YouTube|Maps'))
     case(['nav', 'สยามพารากอน'], **cmd('nav', 'สยามพารากอน'))
     case(['nav', '13.7563,100.5018'], **cmd('nav', '13.7563,100.5018'))
     case(['nav', 'หัวหิน', 'ประจวบคีรีขันธ์'], **cmd('nav', 'หัวหิน ประจวบคีรีขันธ์'))

@@ -9,7 +9,7 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
-import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -24,8 +24,12 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * FloatingBox — กล่องลอย (ฝังในแอป EX2 BY OAKHEN, DevService เรียก show() ตอนบูต)
- *   🌚 ปิดจอ = ดับ backlight ผ่าน sysfs (มืดทั้งจอรวมแถบ) + จอยัง Awake -> แตะปลุก, Wi-Fi ไม่ดับ
- *   🌙 หรี่จอ = overlay ดำ + brightness (สำรอง) แตะปลุก
+ *   ปิดจอ = ดับ backlight ผ่าน sysfs (มืดทั้งจอรวมแถบ) + จอยัง Awake -> แตะปลุก, Wi-Fi ไม่ดับ
+ *   หรี่จอ = overlay ดำ + brightness (สำรอง) แตะปลุก
+ * หน้าตา "Dynamic Island" (OakUi.Island): พักเป็นเกาะเล็กงอกจากขอบจอ (รอยต่อโค้งเว้าบน/ล่าง) มีไอคอน ☰
+ *   แตะ = เกาะยืดออกเป็นแผงมุม 28 แบบสปริง (ValueAnimator ตัวเดียวเปลี่ยนแค่รูปทรง+ตัดขอบเนื้อหา 280ms แล้วหยุด)
+ *   แตะนอกแผง / แตะหัวแผง = หดกลับเข้าขอบ · ลาก/แตะ/ชิดขอบ logic เดิมทุกอย่าง
+ *   แถวเมนูสูง 64dp ไอคอนเส้นวาดเอง (ไม่ใช้ emoji) · ไม่มี blur/เงา (GPU รถอ่อน)
  * แก้ตาม /scrutinize bug-hunt: การเขียน backlight ทั้งหมด serialize บน executor เดียว (guard+restore ไม่แข่งกัน,
  * restore เป็นคำสั่งสุดท้ายเสมอ, ไม่ block main thread=ไม่ ANR), watchdog เดี่ยวไม่ผูก view, คืน brightness mode.
  */
@@ -44,6 +48,16 @@ public class FloatingBox {
     static ScheduledExecutorService sBlSched;   // single-thread: serialize ทุกการเขียน backlight
     static Handler sMainH;
     static Runnable sWatchdog;
+
+    // เกาะสด (Live Activities): ตัวคำนวณอยู่ใน LiveIsland · ที่นี่มีแต่ UI (แคปซูลสถานะข้างไอคอน + แผงของกิจกรรม)
+    static final String ACTION_DEBUG_ISLAND = "com.oakhen.ex2dev.DEBUG_ISLAND";
+    static LiveIsland.Snap sSnap = LiveIsland.EMPTY;
+    static WindowManager.LayoutParams sBoxLp;
+    static OakUi.Island sBoxIsl;
+    static View sStatus, sStatusIc, sMenuIc;
+    static TextView sStatusTx, sCl1, sCl2, sCl3;
+    static int sPanelKind = -1;   // ชนิดกิจกรรมที่แผงโชว์อยู่ (-1 = แผงเมนูปกติ)
+    static android.content.BroadcastReceiver sDbgRecv;
 
     private static int overlayType() {
         return WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY;
@@ -105,10 +119,13 @@ public class FloatingBox {
     private static void removeAll(WindowManager wm) {
         if (sBlOff) screenOnBacklight();    // คืน backlight + ลบ overlay ดำ กัน hide ตอนจอดำ
         restoreBrightness();                // dim path
+        stopLive();                         // หยุด Handler เกาะสด + ถอด receiver debug (ไม่รั่วเมื่อเกาะถูกถอด)
         for (View v : new View[]{sBlack, sPanel, sBox}) {
             try { if (v != null) wm.removeView(v); } catch (Throwable ignored) {}
         }
         sBlack = null; sPanel = null; sBox = null;
+        sBoxLp = null; sBoxIsl = null; sStatus = null; sStatusIc = null; sMenuIc = null; sStatusTx = null;
+        sCl1 = null; sCl2 = null; sCl3 = null; sPanelKind = -1; sSnap = LiveIsland.EMPTY;
     }
 
     private static int dp(Context c, float v) {
@@ -116,14 +133,18 @@ public class FloatingBox {
     }
 
     private static void addBox(final Context ctx, final WindowManager wm) {
-        final TextView box = new TextView(ctx);
-        box.setText("☰"); // ☰
-        box.setTextColor(Color.WHITE);
-        box.setTextSize(20);
-        box.setGravity(Gravity.CENTER);
-        box.setBackgroundColor(0xCC1E88E5);
-        int pad = dp(ctx, 12);
-        box.setPadding(pad, pad, pad, pad);
+        // เกาะ ☰ พักขอบ: หน้าต่าง 44x80 = body 44x56 + ที่ของโค้งเว้า 12 บน/ล่าง → y 360–440 (ช่วงเดิมของกล่อง ☰) · body y 372–428
+        final FrameLayout box = new FrameLayout(ctx);
+        box.setContentDescription("เมนู OAKHEN");
+        final OakUi.Island isl = new OakUi.Island(ctx);
+        isl.setBody(dp(ctx, OakUi.ISLAND_W), isl.fillet(), isl.fillet() + dp(ctx, OakUi.ISLAND_BODY_H), dp(ctx, OakUi.ISLAND_R));
+        isl.setRight(false);   // เริ่มที่ x=0 จนกว่า post ด้านล่างย้ายไปขอบขวา
+        box.setBackground(isl);
+        final View menuIc = OakUi.icon(ctx, OakUi.Ic.MENU, OakUi.TXT);
+        box.addView(menuIc, new FrameLayout.LayoutParams(dp(ctx, 22), dp(ctx, 22), Gravity.CENTER));
+        initLive(ctx, box, isl, menuIc);   // แคปซูลสถานะสด (ซ่อนอยู่จนมีกิจกรรม = หน้าตาเดิม 100%)
+        box.setMinimumWidth(dp(ctx, OakUi.ISLAND_W));
+        box.setMinimumHeight(dp(ctx, OakUi.ISLAND_BODY_H + OakUi.ISLAND_FILLET * 2));
 
         final WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
@@ -131,11 +152,14 @@ public class FloatingBox {
         lp.gravity = Gravity.TOP | Gravity.START;
         // เริ่มที่ขอบขวา (ผู้ใช้ขอ 8 ธ.ค.) · y 360 = ใต้ปุ่มของ Google Maps มุมขวาบน · ลากย้ายได้เหมือนเดิม
         lp.x = 0; lp.y = dp(ctx, 360);
+        sBoxLp = lp; sBoxIsl = isl;
         box.post(new Runnable() { public void run() {
             try {
                 android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
                 wm.getDefaultDisplay().getRealMetrics(dm);
                 lp.x = dm.widthPixels - box.getWidth();
+                isl.setRight(true);   // รูปทรงงอกจากขอบขวา
+                liveSide(ctx);
                 wm.updateViewLayout(box, lp);
             } catch (Throwable ignored) {}
         } });
@@ -147,67 +171,82 @@ public class FloatingBox {
                     case MotionEvent.ACTION_DOWN:
                         // ต้อง return true เพื่อ "กิน" gesture — ไม่งั้นไม่ได้ ACTION_UP (togglePanel ไม่ทำงาน)
                         // และทัชจะทะลุไปโดน UI รถข้างหลัง (เคยเปิดกล้อง 360 โดยไม่ตั้งใจ)
-                        dx = e.getRawX(); dy = e.getRawY(); sx = lp.x; sy = lp.y; moved = false; return true;
+                        dx = e.getRawX(); dy = e.getRawY(); sx = lp.x; sy = lp.y; moved = false; v.setPressed(true); return true;
                     case MotionEvent.ACTION_MOVE:
                         int nx = sx + (int) (e.getRawX() - dx), ny = sy + (int) (e.getRawY() - dy);
                         if (Math.abs(nx - sx) > 8 || Math.abs(ny - sy) > 8) moved = true;
+                        if (moved) isl.setAttached(false);   // ระหว่างลาก = แคปซูลลอย (หน้าตาเท่านั้น)
                         lp.x = nx; lp.y = ny;
                         try { wm.updateViewLayout(box, lp); } catch (Throwable ignored) {}
                         return true;
                     case MotionEvent.ACTION_UP:
+                        v.setPressed(false);   // pressed state ของแท็บ (หน้าตาเท่านั้น)
                         if (!moved) togglePanel(ctx, wm, lp); else snapToEdge(wm, box, lp);
                         return true;
+                    case MotionEvent.ACTION_CANCEL:
+                        v.setPressed(false);
+                        return false;
                 }
                 return false;
             }
         });
         wm.addView(box, lp);
         sBox = box;
+        startLive(ctx, wm);
     }
 
     private static void togglePanel(final Context ctx, final WindowManager wm, WindowManager.LayoutParams boxLp) {
-        if (sPanel != null) { try { wm.removeView(sPanel); } catch (Throwable ignored) {} sPanel = null; return; }
+        togglePanel(ctx, wm, boxLp, false);
+    }
+
+    /** menuOnly=false และมีกิจกรรมสด = แผงของกิจกรรม (มีปุ่ม "เมนู" เข้าเมนูเดิม) · ไม่มีกิจกรรม/menuOnly = แผงเมนูเดิม */
+    private static void togglePanel(final Context ctx, final WindowManager wm, WindowManager.LayoutParams boxLp, boolean menuOnly) {
+        if (sPanel != null) { collapse(wm); return; }   // หดกลับเข้าขอบ (แอนิเมชัน) แล้วเอาออก
+        final LiveIsland.Snap live = menuOnly ? LiveIsland.EMPTY : sSnap;
+        sPanelKind = live.kind == LiveIsland.NONE ? -1 : live.kind;
+        sCl1 = null; sCl2 = null; sCl3 = null;
+        SlotPicker.preload(ctx, null);   // ผู้ใช้เปิดเมนู ☰ → โหลดไอคอนแอพรอไว้ (บนรถ ~5 วิ) ตัวเลือกแบ่งจอจะขึ้นทันที
         LinearLayout panel = new LinearLayout(ctx);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackgroundColor(0xEE202124);
-        int pad = dp(ctx, 8); panel.setPadding(pad, pad, pad, pad);
+        int pad = dp(ctx, 8); panel.setPadding(dp(ctx, 12), pad, dp(ctx, 12), pad);   // พื้นแผง = เกาะ (shell ด้านล่าง)
 
+        if (live.kind != LiveIsland.NONE) {
+            addLiveRows(ctx, wm, panel, live, boxLp);
+        } else {
         // โชว์ปุ่มตามสวิตช์ในหน้าตั้งค่า (default เปิดทั้งคู่)
         boolean showOff = Prefs.get(ctx, Prefs.KEY_BTN_OFF, true);
         boolean showDim = Prefs.get(ctx, Prefs.KEY_BTN_DIM, true);
         if (showOff) {
-            Button off = mkBtn(ctx, "🌚 ปิดจอ (แตะปลุก)"); // 🌚 ปิดจอ (แตะปลุก)
+            View off = mkBtn(ctx, OakUi.Ic.POWER, "ปิดจอ (แตะปลุก)");
             off.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) { screenOffBacklight(ctx, wm); collapse(wm); }
             });
             panel.addView(off);
         }
         if (showDim) {
-            Button dim = mkBtn(ctx, "🌙 หรี่จอ (สำรอง)"); // 🌙 หรี่จอ (สำรอง)
+            View dim = mkBtn(ctx, OakUi.Ic.MOON, "หรี่จอ (สำรอง)");
             dim.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) { screenDim(ctx, wm); collapse(wm); }
             });
             panel.addView(dim);
         }
-        Button car = mkBtn(ctx, "🚗 ควบคุมรถ (โหมดขับ/แอร์)");
+        View car = mkBtn(ctx, OakUi.Ic.CAR, "ควบคุมรถ (โหมดขับ/แอร์)");
         car.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { collapse(wm); QuickPanel.toggle(ctx); }
         });
         panel.addView(car);
-        Button split = mkBtn(ctx, "▦ แบ่งจอ");   // 🪟 (Unicode 13) เป็นกล่องบน Android 9
+        View split = mkBtn(ctx, OakUi.Ic.SPLIT, "แบ่งจอ");
         split.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 collapse(wm);
-                try {
-                    ctx.startActivity(new android.content.Intent(ctx, SplitActivity.class)
-                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
-                } catch (Throwable t) { android.util.Log.w("EX2Dev", "open split", t); }
+                // แอพหน้าจอย่อเหลือซ้าย + ตัวเลือกแอพเลื่อนเข้าทางขวา (ไม่มีแอพหน้าจอ → หน้าเลือก 2 แอพ)
+                try { SplitScreen.quickSplit(ctx, null); } catch (Throwable t) { android.util.Log.w("EX2Dev", "quick split", t); }
             }
         });
         panel.addView(split);
         final String last = Prefs.of(ctx).getString(SplitScreen.K_LAST, "");
         if (last.length() > 0) {
-            Button again = mkBtn(ctx, "▶ แบ่งจอล่าสุด");
+            View again = mkBtn(ctx, OakUi.Ic.RESUME, "แบ่งจอล่าสุด");
             again.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
                     collapse(wm);
@@ -217,26 +256,25 @@ public class FloatingBox {
             panel.addView(again);
         }
         if (!showOff && !showDim) {
-            TextView hint = new TextView(ctx);
-            hint.setText("เปิดปุ่มได้ในหน้าตั้งค่า");
-            hint.setTextColor(0xFFAAAAAA);
-            int hp = dp(ctx, 8); hint.setPadding(hp, hp, hp, hp);
+            TextView hint = OakUi.text(ctx, "เปิดปุ่มได้ในหน้าตั้งค่า", 15, OakUi.TXT2, OakUi.regular());
+            hint.setIncludeFontPadding(true);
+            int hp = dp(ctx, 16); hint.setPadding(hp, dp(ctx, 10), hp, dp(ctx, 10));
             panel.addView(hint);
         }
-        Button voice = mkBtn(ctx, "🎤 สั่งเสียง");
+        View voice = mkBtn(ctx, OakUi.Ic.MIC, "สั่งเสียง");
         voice.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { collapse(wm); VoiceCmd.toggle(ctx); }
         });
         panel.addView(voice);
         if (TermuxRun.installed(ctx)) {
-            Button cc = mkBtn(ctx, "🤖 Claude Code");
+            View cc = mkBtn(ctx, OakUi.Ic.BOT, "Claude Code");
             cc.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) { collapse(wm); ClaudeCode.openOnScreen(ctx); }
             });
             panel.addView(cc);
         }
         // ไอคอนบนหน้าหลักของรถเปิดแอพ Geely เดิม (launcher โชว์ไอคอนเดียวต่อแอพ) → ทางเข้าหน้า OAKHEN ที่แน่นอนคือปุ่มนี้
-        Button settings = mkBtn(ctx, "⚙️ หน้า OAKHEN");
+        View settings = mkBtn(ctx, OakUi.Ic.GEAR, "หน้า OAKHEN");
         settings.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 collapse(wm);
@@ -247,31 +285,333 @@ public class FloatingBox {
             }
         });
         panel.addView(settings);
-        Button min = mkBtn(ctx, "▽ ย่อ"); // ▽ ย่อ
+        }
+        View min = islandHeader(ctx, wm, boxLp);   // "ย่อ" = หัวแผงตรงตำแหน่งเกาะเดิม (แตะ = หดกลับเข้าขอบ)
         min.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { collapse(wm); }
         });
-        panel.addView(min);
+        panel.addView(min, 0);
+
+        // shell = เกาะที่ยืดออก: พื้น/ขอบจาก OakUi.Island · เว้นบน/ล่างให้โค้งเว้า · ด้านในจอเว้นที่ให้สปริงเกินได้
+        final FrameLayout shell = new FrameLayout(ctx);
+        final OakUi.Island isl = new OakUi.Island(ctx);
+        final int fil = (int) isl.fillet(), slack = dp(ctx, 10);
+        shell.setBackground(isl);
+        shell.addView(panel, new FrameLayout.LayoutParams(-2, -2));
+        shell.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { collapse(wm); } });   // แตะขอบเกาะ = หด
+        shell.setOnTouchListener(new View.OnTouchListener() {   // แตะนอกแผง = หดกลับเข้าขอบ
+            public boolean onTouch(View v, MotionEvent e) {
+                if (e.getActionMasked() == MotionEvent.ACTION_OUTSIDE) { collapse(wm); return true; }
+                return false;
+            }
+        });
 
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
-                overlayType(), WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
+                overlayType(), WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH      // รับ ACTION_OUTSIDE (แตะนอกแผง = หด) · ทัชยังทะลุไปแอปตามปกติ
+                        | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,   // แอนิเมชันรูปทรงวาดด้วย GPU (overlay จาก Service = ซอฟต์แวร์ถ้าไม่ขอ)
+                PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.START;
-        lp.x = boxLp.x; lp.y = boxLp.y + dp(ctx, 56);
+        // แผงงอกออกจากขอบเดียวกับเกาะ ☰ · body บนสุดตรงกับ body ของเกาะ (หน้าต่างเริ่มที่ y เดียวกัน)
+        lp.x = boxLp.x; lp.y = boxLp.y;
+        boolean right = true;
         try {   // ปุ่ม ☰ อยู่ครึ่งขวา → ชิดขอบขวาแทน (ไม่ล้นจอ) · ล้นล่าง (เหนือแถบเมนูรถ 112px) → ยกขึ้น
             android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
             wm.getDefaultDisplay().getRealMetrics(dm);
-            if (boxLp.x > dm.widthPixels / 2) { lp.gravity = Gravity.TOP | Gravity.END; lp.x = 0; }
-            panel.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
-            int maxY = dm.heightPixels - dp(ctx, 112) - panel.getMeasuredHeight();
+            right = boxLp.x > dm.widthPixels / 2;
+            if (right) { lp.gravity = Gravity.TOP | Gravity.END; lp.x = 0; }
+            shell.setPadding(right ? slack : 0, fil, right ? 0 : slack, fil);
+            shell.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+            int maxY = dm.heightPixels - dp(ctx, 112) - shell.getMeasuredHeight();
             if (lp.y > maxY) lp.y = Math.max(0, maxY);
         } catch (Throwable ignored) {}
-        wm.addView(panel, lp);
-        sPanel = panel;
+        // รูปทรงเริ่ม = เกาะพักขอบ (ตรงตำแหน่งเกาะ ☰ บนจอ) · รูปทรงจบ = แผงเต็ม มุม 28
+        isl.setRight(right);
+        int W = shell.getMeasuredWidth(), H = shell.getMeasuredHeight();
+        isl.restW = sBox != null && sBox.getWidth() > 0 ? sBox.getWidth() : dp(ctx, OakUi.ISLAND_W);
+        isl.restTop = boxLp.y + fil - lp.y;
+        isl.restBottom = isl.restTop + dp(ctx, OakUi.ISLAND_BODY_H);
+        isl.restR = dp(ctx, OakUi.ISLAND_R);
+        isl.fullW = W - slack; isl.fullTop = fil; isl.fullBottom = H - fil; isl.fullR = dp(ctx, OakUi.R_CARD);
+        isl.morph(0);
+        panel.setAlpha(0f);
+        wm.addView(shell, lp);
+        sPanel = shell;
+        islandAnimate(shell, true, null);
     }
 
-    private static void collapse(WindowManager wm) {
-        if (sPanel != null) { try { wm.removeView(sPanel); } catch (Throwable ignored) {} sPanel = null; }
+    // ---------- เกาะสด (Live Activities) ----------
+    // LiveIsland (Handler เดียว ≤1 ครั้ง/วิ บนเธรดแยก) ส่ง Snap มาที่ main เฉพาะตอนเปลี่ยน → ที่นี่แค่ setText/สลับมุมมอง (ไม่ animate วนตลอด)
+    // ไม่มีกิจกรรม = แคปซูลซ่อน (GONE) พฤติกรรมเดิม 100% · มีกิจกรรม = แคปซูลยืดไปทางด้านในจอ ≤ ~300dp x 80dp (body 56dp)
+    private static int sStatusKind = -1;
+
+    private static void initLive(final Context ctx, final FrameLayout box, final OakUi.Island isl, View menuIc) {
+        sMenuIc = menuIc;
+        LinearLayout st = new LinearLayout(ctx);
+        st.setOrientation(LinearLayout.HORIZONTAL);
+        st.setGravity(Gravity.CENTER_VERTICAL);
+        st.setVisibility(View.GONE);
+        View ic = new View(ctx);
+        st.addView(ic, new LinearLayout.LayoutParams(dp(ctx, 20), dp(ctx, 20)));
+        TextView tx = OakUi.text(ctx, "", 17, OakUi.TXT, OakUi.medium());
+        tx.setIncludeFontPadding(true);
+        tx.setSingleLine(true);
+        tx.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        tx.setMaxWidth(dp(ctx, 200));
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, -2);
+        tl.leftMargin = dp(ctx, 8);
+        st.addView(tx, tl);
+        box.addView(st, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL | Gravity.START));
+        sStatus = st; sStatusIc = ic; sStatusTx = tx; sStatusKind = -1;
+        liveSide(ctx);
+        // กว้างเปลี่ยน (แคปซูลโผล่/หาย/ข้อความเปลี่ยน) → ขยายตัว body ตาม + คงชิดขอบขวาถ้าเดิมชิดขอบอยู่
+        box.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                final int nw = r - l, ow = or - ol;
+                if (nw <= 0 || nw == ow) return;
+                isl.setBody(nw, isl.fillet(), isl.fillet() + dp(ctx, OakUi.ISLAND_BODY_H), dp(ctx, OakUi.ISLAND_R));
+                final WindowManager.LayoutParams lp = sBoxLp;
+                if (ow <= 0 || lp == null || sBox != box) return;
+                try {
+                    android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
+                    WindowManager wm = (WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
+                    wm.getDefaultDisplay().getRealMetrics(dm);
+                    if (isl.right() && lp.x + ow >= dm.widthPixels - 2) {
+                        lp.x = dm.widthPixels - nw;
+                        final WindowManager fwm = wm;
+                        box.post(new Runnable() { public void run() { try { if (sBox == box) fwm.updateViewLayout(box, lp); } catch (Throwable ignored) {} } });
+                    }
+                } catch (Throwable ignored) {}
+            }
+        });
+    }
+
+    /** ไอคอน ☰ ชิดขอบเกาะ · แคปซูลสถานะอยู่ด้านในจอ (เรียกซ้ำเมื่อเกาะสลับซ้าย/ขวา) */
+    private static void liveSide(Context ctx) {
+        if (sStatus == null || sMenuIc == null || sBoxIsl == null) return;
+        boolean right = sBoxIsl.right();
+        FrameLayout.LayoutParams ml = new FrameLayout.LayoutParams(dp(ctx, 22), dp(ctx, 22), Gravity.CENTER_VERTICAL | (right ? Gravity.END : Gravity.START));
+        if (right) ml.rightMargin = dp(ctx, 11); else ml.leftMargin = dp(ctx, 11);
+        sMenuIc.setLayoutParams(ml);
+        FrameLayout.LayoutParams sl = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL | (right ? Gravity.START : Gravity.END));
+        if (right) { sl.leftMargin = dp(ctx, 14); sl.rightMargin = dp(ctx, OakUi.ISLAND_W); }
+        else { sl.rightMargin = dp(ctx, 14); sl.leftMargin = dp(ctx, OakUi.ISLAND_W); }
+        sStatus.setLayoutParams(sl);
+    }
+
+    private static void startLive(final Context ctx, final WindowManager wm) {
+        LiveIsland.start(ctx, new LiveIsland.Listener() {
+            public void onSnap(LiveIsland.Snap s) { applyLive(ctx, wm, s); }
+        });
+        registerDebugIsland(ctx);
+    }
+
+    private static void stopLive() {
+        LiveIsland.stop();
+        if (sDbgRecv != null && sApp != null) {
+            try { sApp.unregisterReceiver(sDbgRecv); } catch (Throwable ignored) {}
+        }
+        sDbgRecv = null;
+    }
+
+    /** main thread · เรียกเฉพาะเมื่อ Snap เปลี่ยน */
+    private static void applyLive(Context ctx, WindowManager wm, LiveIsland.Snap s) {
+        View box = sBox;
+        if (box == null || sStatus == null) return;
+        sSnap = s;
+        if (s.kind == LiveIsland.NONE) {
+            sStatus.setVisibility(View.GONE);
+            box.setContentDescription("เมนู OAKHEN");
+        } else {
+            if (s.kind != sStatusKind) {
+                sStatusKind = s.kind;
+                LinearLayout.LayoutParams il = (LinearLayout.LayoutParams) sStatusIc.getLayoutParams();
+                if (s.kind == LiveIsland.CALL) {
+                    sStatusIc.setBackground(OakUi.round(ctx, OakUi.OK, 6));   // จุดเขียว
+                    il.width = dp(ctx, 12); il.height = dp(ctx, 12);
+                } else {
+                    sStatusIc.setBackground(new OakUi.Ic(s.kind == LiveIsland.NAV ? OakUi.Ic.NAV : s.kind == LiveIsland.CHARGE ? OakUi.Ic.BOLT : OakUi.Ic.PLAY,
+                            s.kind == LiveIsland.CHARGE ? OakUi.OK : OakUi.ACC_TXT));
+                    il.width = dp(ctx, 20); il.height = dp(ctx, 20);
+                }
+                sStatusIc.setLayoutParams(il);
+            }
+            if (!s.cap.equals(sStatusTx.getText().toString())) sStatusTx.setText(s.cap);
+            sStatus.setVisibility(View.VISIBLE);
+            box.setContentDescription("เมนู OAKHEN · " + s.cap);
+        }
+        if (sPanel != null && sPanelKind >= 0) {   // แผงของกิจกรรมเปิดอยู่: ชนิดเปลี่ยน/หมด = หด · ชนิดเดิม = อัปเดตตัวหนังสือ
+            if (s.kind != sPanelKind) collapse(wm); else updateCard(s);
+        }
+    }
+
+    private static void updateCard(LiveIsland.Snap s) {
+        if (sCl1 != null && !s.l1.equals(sCl1.getText().toString())) sCl1.setText(s.l1);
+        if (sCl2 != null) {
+            if (!s.l2.equals(sCl2.getText().toString())) sCl2.setText(s.l2);
+            sCl2.setVisibility(s.l2.length() > 0 ? View.VISIBLE : View.GONE);
+        }
+        if (sCl3 != null) {
+            if (!s.l3.equals(sCl3.getText().toString())) sCl3.setText(s.l3);
+            sCl3.setVisibility(s.l3.length() > 0 ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    /** แผงของกิจกรรม: การ์ดข้อมูล + ปุ่มเฉพาะกิจกรรม + "เมนู" (เข้าเมนูเดิมเสมอ) */
+    private static void addLiveRows(final Context ctx, final WindowManager wm, LinearLayout panel, LiveIsland.Snap s, final WindowManager.LayoutParams boxLp) {
+        LinearLayout card = new LinearLayout(ctx);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(OakUi.round(ctx, OakUi.FILL, 20));
+        card.setPadding(dp(ctx, 20), dp(ctx, 14), dp(ctx, 20), dp(ctx, 14));
+        sCl1 = OakUi.text(ctx, s.l1, 22, OakUi.TXT, OakUi.medium());
+        sCl1.setIncludeFontPadding(true); sCl1.setMaxLines(2); sCl1.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        sCl2 = OakUi.text(ctx, s.l2, 18, OakUi.TXT2, OakUi.regular());
+        sCl2.setIncludeFontPadding(true); sCl2.setSingleLine(true); sCl2.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        sCl3 = OakUi.text(ctx, s.l3, 16, OakUi.TXT2, OakUi.regular());
+        sCl3.setIncludeFontPadding(true); sCl3.setMaxLines(2); sCl3.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        card.addView(sCl1);
+        card.addView(sCl2);
+        card.addView(sCl3);
+        updateCard(s);
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(dp(ctx, 300), -2);
+        cl.topMargin = dp(ctx, 4); cl.bottomMargin = dp(ctx, 4);
+        panel.addView(card, cl);
+
+        if (s.kind == LiveIsland.MUSIC) {
+            LinearLayout tr = new LinearLayout(ctx);
+            tr.setOrientation(LinearLayout.HORIZONTAL);
+            int[] ks = {OakUi.Ic.PREV, OakUi.Ic.PLAYPAUSE, OakUi.Ic.NEXT};
+            String[] labels = {"เพลงก่อนหน้า", "เล่น/หยุด", "เพลงถัดไป"};
+            for (int i = 0; i < 3; i++) {
+                final int k = i;
+                tr.addView(OakUi.iconBtn(ctx, ks[i], OakUi.TXT, 28, 0, labels[i], new View.OnClickListener() {
+                    public void onClick(View v) {
+                        if (k == 0) MediaFeed.prev(ctx); else if (k == 1) MediaFeed.playPause(ctx); else MediaFeed.next(ctx);
+                    }
+                }), new LinearLayout.LayoutParams(0, dp(ctx, OakUi.BTN_H), 1f));
+            }
+            panel.addView(tr, new LinearLayout.LayoutParams(dp(ctx, 300), dp(ctx, OakUi.BTN_H)));
+        } else if (s.kind == LiveIsland.NAV) {
+            panel.addView(OakUi.pill(ctx, OakUi.Ic.NAV, "เปิด Maps", true, new View.OnClickListener() {
+                public void onClick(View v) {
+                    collapse(wm);
+                    try {
+                        android.content.Intent i = ctx.getPackageManager().getLaunchIntentForPackage(NavFeed.MAPS_PKG);
+                        if (i != null) ctx.startActivity(i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+                    } catch (Throwable t) { android.util.Log.w("EX2Dev", "open maps", t); }
+                }
+            }), new LinearLayout.LayoutParams(dp(ctx, 300), dp(ctx, OakUi.BTN_H)));
+        } else if (s.kind == LiveIsland.CHARGE) {
+            panel.addView(OakUi.pill(ctx, OakUi.Ic.BOLT, "หน้าชาร์จ", true, new View.OnClickListener() {
+                public void onClick(View v) {
+                    collapse(wm);
+                    try {   // หน้าหลัก (TeslaHomeActivity) สลับเป็นหน้าชาร์จเองเมื่อกำลังชาร์จ · อ้างด้วยชื่อคลาส ไม่ผูกซอร์ส
+                        android.content.Intent i = new android.content.Intent().setClassName(ctx, "com.oakhen.ex2dev.TeslaHomeActivity");
+                        ctx.startActivity(i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+                    } catch (Throwable t) { android.util.Log.w("EX2Dev", "open charge page", t); }
+                }
+            }), new LinearLayout.LayoutParams(dp(ctx, 300), dp(ctx, OakUi.BTN_H)));
+        }
+
+        View menu = mkBtn(ctx, OakUi.Ic.MENU, "เมนู");   // ทางเข้าเมนูเดิมเสมอ: แทนแผงนี้ด้วยแผงเมนูเดิมทันที
+        menu.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                View p = sPanel;
+                sPanel = null; sPanelKind = -1; sCl1 = null; sCl2 = null; sCl3 = null;
+                if (p != null) { Object a = p.getTag(); if (a instanceof android.animation.ValueAnimator) ((android.animation.ValueAnimator) a).cancel(); try { wm.removeView(p); } catch (Throwable ignored) {} }
+                togglePanel(ctx, wm, boxLp, true);
+            }
+        });
+        panel.addView(menu);
+    }
+
+    /** debug: broadcast com.oakhen.ex2dev.DEBUG_ISLAND --ez expand true|false [--ez menu true] — ใช้ได้เมื่อ development_settings_enabled=1 · ต้องมี DUMP (adb shell มี) */
+    private static void registerDebugIsland(final Context ctx) {
+        if (sDbgRecv != null) return;
+        sDbgRecv = new android.content.BroadcastReceiver() {
+            @Override public void onReceive(Context c, android.content.Intent i) {
+                try {
+                    if (android.provider.Settings.Global.getInt(c.getContentResolver(), android.provider.Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) != 1) return;
+                    if (sBox == null || sBoxLp == null) return;
+                    WindowManager wm = (WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
+                    if (i.getBooleanExtra("expand", false)) {
+                        if (sPanel == null) togglePanel(ctx, wm, sBoxLp, i.getBooleanExtra("menu", false));
+                    } else collapse(wm);
+                } catch (Throwable t) { android.util.Log.w("EX2Dev", "debug island", t); }
+            }
+        };
+        try {
+            ctx.registerReceiver(sDbgRecv, new android.content.IntentFilter(ACTION_DEBUG_ISLAND), "android.permission.DUMP", null);
+        } catch (Throwable t) { sDbgRecv = null; android.util.Log.w("EX2Dev", "register debug island failed"); }
+    }
+
+    /** หดแผงกลับเข้าขอบ (แอนิเมชัน) แล้วเอาหน้าต่างออก — การกระทำของปุ่มทำทันทีไม่รอแอนิเมชัน */
+    private static void collapse(final WindowManager wm) {
+        if (sPanel != null) {
+            final View p = sPanel;
+            sPanel = null; sPanelKind = -1; sCl1 = null; sCl2 = null; sCl3 = null;
+            islandAnimate(p, false, new Runnable() { public void run() { try { wm.removeView(p); } catch (Throwable ignored) {} } });
+        }
+    }
+
+    // ---------- Dynamic Island: ยืด/หด (หน้าตาเท่านั้น) ----------
+    // ValueAnimator ตัวเดียวต่อครั้ง: เปลี่ยน path ของเกาะ + clipBounds + alpha ของเนื้อหา · จบแล้วหยุด ไม่มีอะไรวนต่อ
+    private static void islandAnimate(final View shell, final boolean open, final Runnable end) {
+        final OakUi.Island isl = shell.getBackground() instanceof OakUi.Island ? (OakUi.Island) shell.getBackground() : null;
+        final View content = shell instanceof android.view.ViewGroup && ((android.view.ViewGroup) shell).getChildCount() > 0
+                ? ((android.view.ViewGroup) shell).getChildAt(0) : null;
+        if (isl == null || content == null) { if (end != null) end.run(); return; }
+        Object old = shell.getTag();
+        if (old instanceof android.animation.ValueAnimator) ((android.animation.ValueAnimator) old).cancel();
+        final android.graphics.Rect clip = new android.graphics.Rect();
+        final android.animation.ValueAnimator a = android.animation.ValueAnimator.ofFloat(open ? 0f : Math.min(1f, isl.lastMorph()), open ? 1f : 0f);   // หดจากรูปทรงปัจจุบัน (กดหดกลางทางได้)
+        a.setDuration(open ? 280 : 200);
+        a.setInterpolator(open ? new android.view.animation.OvershootInterpolator(0.9f) : new android.view.animation.AccelerateInterpolator(1.4f));
+        a.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+            public void onAnimationUpdate(android.animation.ValueAnimator v) {
+                float f = (Float) v.getAnimatedValue();
+                isl.morph(f);
+                content.setAlpha(Math.max(0f, Math.min(1f, (f - (open ? 0.45f : 0.55f)) / 0.4f)));
+                isl.bodyRect(clip);
+                clip.offset(-content.getLeft(), -content.getTop());
+                content.setClipBounds(clip);
+            }
+        });
+        a.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator x) {
+                shell.setTag(null);
+                if (open) { content.setClipBounds(null); content.setAlpha(1f); }
+                if (end != null) end.run();
+            }
+        });
+        shell.setTag(a);
+        a.start();
+    }
+
+    /** หัวแผง (แทนแถว "ย่อ" เดิม): ชื่อ + ลูกศรชี้กลับเข้าขอบ อยู่ตรงตำแหน่งเกาะ ☰ */
+    private static View islandHeader(Context ctx, WindowManager wm, WindowManager.LayoutParams boxLp) {
+        boolean right = true;
+        try {
+            android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
+            wm.getDefaultDisplay().getRealMetrics(dm);
+            right = boxLp.x > dm.widthPixels / 2;
+        } catch (Throwable ignored) {}
+        LinearLayout h = new LinearLayout(ctx);
+        h.setOrientation(LinearLayout.HORIZONTAL);
+        h.setGravity(Gravity.CENTER_VERTICAL);
+        h.setPadding(dp(ctx, 16), 0, dp(ctx, 16), 0);
+        h.setBackground(OakUi.pressBg(ctx, 0, OakUi.FILL, 20));
+        h.setContentDescription("ย่อเมนู");
+        TextView t = OakUi.text(ctx, "OAKHEN", 18, OakUi.TXT2, OakUi.medium());
+        t.setIncludeFontPadding(true);
+        View chev = OakUi.icon(ctx, right ? OakUi.Ic.CHEVRON_R : OakUi.Ic.BACK, OakUi.TXT);
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(dp(ctx, 26), dp(ctx, 26));
+        if (right) { h.addView(t, new LinearLayout.LayoutParams(0, -2, 1f)); h.addView(chev, cl); }
+        else { h.addView(chev, cl); LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, -2, 1f); tl.leftMargin = dp(ctx, 16); h.addView(t, tl); }
+        h.setClickable(true);
+        h.setLayoutParams(new LinearLayout.LayoutParams(dp(ctx, 300), dp(ctx, OakUi.BTN_H)));
+        return h;
     }
 
     private static void snapToEdge(WindowManager wm, View box, WindowManager.LayoutParams lp) {
@@ -281,6 +621,11 @@ public class FloatingBox {
             int w = box.getWidth();
             int center = lp.x + w / 2;
             lp.x = (center < dm.widthPixels / 2) ? 0 : (dm.widthPixels - w);
+            if (box.getBackground() instanceof OakUi.Island) {   // เกาะกลับมางอกจากขอบที่ชิด (หน้าตาเท่านั้น)
+                ((OakUi.Island) box.getBackground()).setRight(lp.x > 0);
+                ((OakUi.Island) box.getBackground()).setAttached(true);
+                liveSide(box.getContext());
+            }
             if (lp.y < 0) lp.y = 0;
             int maxY = dm.heightPixels - box.getHeight();
             if (lp.y > maxY) lp.y = maxY;
@@ -288,16 +633,27 @@ public class FloatingBox {
         } catch (Throwable ignored) {}
     }
 
-    private static Button mkBtn(Context ctx, String text) {
-        Button b = new Button(ctx);
-        b.setText(text); b.setAllCaps(false);
-        b.setTextColor(Color.WHITE); b.setBackgroundColor(0xFF3C4043);
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(ctx, 190), WindowManager.LayoutParams.WRAP_CONTENT);
-        p.topMargin = dp(ctx, 4); b.setLayoutParams(p);
+    /** แถวเมนู: ไอคอนเส้น + ข้อความ สูง 64dp · พื้นโปร่งใส กดแล้วเป็นพื้นปุ่ม (จาง 120ms) */
+    private static View mkBtn(Context ctx, int icon, String text) {
+        LinearLayout b = new LinearLayout(ctx);
+        b.setOrientation(LinearLayout.HORIZONTAL);
+        b.setGravity(Gravity.CENTER_VERTICAL);
+        b.setPadding(dp(ctx, 16), 0, dp(ctx, 20), 0);
+        b.setBackground(OakUi.pressBg(ctx, 0, OakUi.FILL, 20));
+        b.addView(OakUi.icon(ctx, icon, OakUi.ACC_TXT), new LinearLayout.LayoutParams(dp(ctx, 26), dp(ctx, 26)));
+        TextView t = OakUi.text(ctx, text, 19, OakUi.TXT, OakUi.regular());
+        t.setIncludeFontPadding(true);
+        t.setSingleLine(true);
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, -2);
+        tl.leftMargin = dp(ctx, 16);
+        b.addView(t, tl);
+        b.setClickable(true);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(ctx, 300), dp(ctx, OakUi.BTN_H));
+        b.setLayoutParams(p);
         return b;
     }
 
-    // ---------- 🌚 ปิดจอ ผ่าน flag file -> root daemon (ex2_backlight.sh) เขียน sysfs ----------
+    // ---------- ปิดจอ ผ่าน flag file -> root daemon (ex2_backlight.sh) เขียน sysfs ----------
     // แอพ system_app แตะ /sys/class/leds ไม่ได้ (SELinux search denied) จึงสั่งผ่าน flag ให้ daemon แทน
 
     // overlay ดำตอนปิดจอ — ต้อง "แตะตรงไหนก็ปลุก" (เช็กกับซอร์ส AOSP 9 แล้ว):
@@ -371,6 +727,7 @@ public class FloatingBox {
             try { android.widget.Toast.makeText(ctx, "⚠️ ยังไม่ได้ติดตั้งตัวดับไฟจอ (ex2_backlight.rc) — จอจะแค่ทับดำ ไฟยังติด", android.widget.Toast.LENGTH_LONG).show(); } catch (Throwable ignored) {}
         }
         setProp(PROP, "0");   // init เขียน node=0 (คงอยู่เอง ไม่ต้อง re-write ถ้าไม่แตะ Settings)
+        LiveIsland.pause();   // จอดับ = หยุดอ่านกิจกรรมสด
         startReverseWatch(ctx);
 
         // watchdog เดี่ยว (ไม่ผูก view) — คืนจอเองใน 10 นาทีถ้าไม่ถูกแตะ
@@ -426,6 +783,7 @@ public class FloatingBox {
     private static void screenOnBacklight() {
         sBlOff = false;
         stopReverseWatch();
+        if (sBox != null) LiveIsland.resume();
         // สั่ง init คืน backlight = ค่าที่บันทึกไว้ (property เปลี่ยนจาก "0" -> trigger เขียน node)
         setProp(PROP, Integer.toString(sBlSaved > 0 ? sBlSaved : 120));
         if (sWatchdog != null) mainH().removeCallbacks(sWatchdog);
@@ -472,7 +830,7 @@ public class FloatingBox {
         try { Runtime.getRuntime().exec(new String[]{"su", "-c", "echo " + v + " > " + node}).waitFor(); } catch (Throwable ignored) {}
     }
 
-    // ---------- 🌙 หรี่จอ (สำรอง): overlay ดำ + brightness, แตะปลุก ----------
+    // ---------- หรี่จอ (สำรอง): overlay ดำ + brightness, แตะปลุก ----------
     private static void screenDim(final Context ctx, final WindowManager wm) {
         if (sBlack != null) return;
         final View black = new View(ctx);

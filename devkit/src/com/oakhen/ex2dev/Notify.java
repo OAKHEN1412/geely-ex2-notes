@@ -32,7 +32,7 @@ final class Notify {
     static final String K_TOKEN = "tg_token", K_BOT = "tg_bot", K_CHAT = "tg_chat", K_CHAT_NAME = "tg_chat_name", K_OFFSET = "tg_offset",
             K_QUEUE = "tg_queue", K_LAST_SENT = "tg_last_sent", K_LAST_ERR = "tg_last_err";
     static final String K_REMOTE = "tg_remote", K_EV_CHARGE = "ntf_charge", K_EV_LOWBAT = "ntf_lowbat", K_EV_TRIP = "ntf_trip",
-            K_EV_SENTRY = "ntf_sentry", K_TARGET = "ntf_charge_target", K_CHARGE_STATE = "ntf_charge_state";
+            K_EV_SENTRY = "ntf_sentry", K_EV_PET = "ntf_pet", K_TARGET = "ntf_charge_target", K_CHARGE_STATE = "ntf_charge_state";
     static final int DEF_TARGET = 80;
     static final int MAX_QUEUE = 20, MAX_PER_HOUR = 30;
     static final long DEDUPE_MS = 10 * 60000L, EXPIRE_MS = 24 * 3600000L, LATE_MS = 3 * 60000L;
@@ -297,6 +297,12 @@ final class Notify {
                 range != null && range > 0 ? String.format(Locale.US, " · วิ่งได้อีก ~%.0f km", range) : ""));
     }
 
+    /** แจ้งเหตุของโหมดสัตว์เลี้ยง (PetMode) · เคารพสวิตช์ K_EV_PET (ค่าเริ่มเปิด) + ต้องจับคู่ Telegram แล้ว · ไม่บล็อก */
+    static void petAlert(Context app, String text) {
+        if (!paired(app) || !ev(app, K_EV_PET)) return;
+        send(app, text);
+    }
+
     static String dur(long min) { return min >= 60 ? (min / 60) + " ชม. " + (min % 60) + " นาที" : min + " นาที"; }
 
     /** float ก่อน ไม่ได้ค่อย int (แบต 0x2140a6ed บนรถเป็น int ×10 — dumpsys เห็น 630) · เรียกบนเธรด VHAL */
@@ -342,11 +348,20 @@ final class Notify {
 
     static String sentryStatus(Context c) { return ev(c, K_EV_SENTRY) ? sSentry : "ปิดอยู่"; }
 
+    private static String sChargeKey;
+
     private static void charge(Context app, long now, Double soc, Integer gear) {
         if (sCharge == null) sCharge = ChargeDetect.load(Prefs.of(app).getString(K_CHARGE_STATE, ""));
         int target = target(app);
         int ev = sCharge.onSample(now, soc, gear, target);
-        Prefs.of(app).edit().putString(K_CHARGE_STATE, sCharge.save()).apply();
+        // lastAt (ฟิลด์สุดท้ายของ save()) เปลี่ยนทุกนาที แต่ไม่มีใครอ่าน → เขียน prefs เฉพาะเมื่อฟิลด์อื่นเปลี่ยน (เดิม rewrite XML ทั้งก้อนทุกนาที)
+        String cs = sCharge.save();
+        int cut = cs.lastIndexOf(',');
+        String ck = cut < 0 ? cs : cs.substring(0, cut);
+        if (ev != ChargeDetect.NONE || !ck.equals(sChargeKey)) {
+            Prefs.of(app).edit().putString(K_CHARGE_STATE, cs).apply();
+            sChargeKey = ck;
+        }
         if (ev == ChargeDetect.NONE || soc == null) return;
         Log.i(TAG, "ชาร์จ: เหตุการณ์ " + ev + " แบต " + soc);
         double cap = TripLog.capacity(app);

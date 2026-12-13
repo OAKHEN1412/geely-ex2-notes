@@ -49,12 +49,12 @@ final class EnergyPage extends LinearLayout {
         density = c.getResources().getDisplayMetrics().density;
         narrow = c.getResources().getDisplayMetrics().widthPixels / density < 1100;
         if (dark) {
-            BG = 0xFF020617; SURFACE = 0xFF111827; SURFACE2 = 0xFF1E293B; SEP = 0xFF334155;
-            TEXT = 0xFFF8FAFC; TEXT2 = 0xFF94A3B8; TEXT3 = 0xFF8291A7; ACCENT = 0xFFD9693F; ACCENT_TEXT = 0xFFF08A62;
+            BG = OakUi.BG; SURFACE = OakUi.SURFACE; SURFACE2 = OakUi.FILL; SEP = 0xFF232428;
+            TEXT = OakUi.TXT; TEXT2 = OakUi.TXT2; TEXT3 = 0xFF8E8E96; ACCENT = OakUi.ACC; ACCENT_TEXT = OakUi.ACC_TXT;
             LINE = 0xFF34D399; PRESSED = 0x26FFFFFF;
         } else {
             BG = 0xFFF1F5F9; SURFACE = 0xFFFFFFFF; SURFACE2 = 0xFFE9EDF1; SEP = 0xFFE2E8F0;
-            TEXT = 0xFF0F172A; TEXT2 = 0xFF475569; TEXT3 = 0xFF64748B; ACCENT = 0xFFC2551F; ACCENT_TEXT = 0xFFB4532F;
+            TEXT = 0xFF0F172A; TEXT2 = 0xFF475569; TEXT3 = 0xFF64748B; ACCENT = OakUi.ACC; ACCENT_TEXT = 0xFF2F55C7;
             LINE = 0xFF059669; PRESSED = 0x14000000;
         }
         setOrientation(VERTICAL);

@@ -44,7 +44,7 @@ final class DashCamPlayer extends Dialog {
     private static final String[] VIEWS = {"ทั้ง 4", "หน้า", "หลัง", "ซ้าย", "ขวา"};
     private static final int[][] QUAD = {null, {0, 0}, {1, 0}, {0, 1}, {1, 1}};   // ช่อง (คอลัมน์, แถว)
     private static final float[] SPEEDS = {1f, 2f, 4f};
-    private static final int ACCENT = 0xFFD9693F, BAR = 0xCC0B1120, BTN = 0xFF1E293B, TEXT = 0xFFF8FAFC, TEXT2 = 0xFF94A3B8,
+    private static final int ACCENT = OakUi.ACC, BAR = 0xCC000000, BTN = OakUi.FILL, TEXT = OakUi.TXT, TEXT2 = OakUi.TXT2,
             ORANGE = 0xFFFF9F0A, RED = 0xFFFF453A;
 
     private final List<DashCamPage.Clip> clips;
@@ -290,19 +290,24 @@ final class DashCamPlayer extends Dialog {
      * + ทุก 2 วิ ตรวจเต็ม (ความเร็ว/อ่านค่าไม่ได้) ด้วย notParkedReason
      */
     private int parkTicks;
+    /** เดิม new Thread ทุก 250 ms ตลอดที่ตัวเล่นเปิด → ใช้เธรดเดิมซ้ำ (checking กันซ้อนอยู่แล้ว) · หมดอายุเองใน 20 วิ */
+    private static final java.util.concurrent.ExecutorService PARK_POOL = new java.util.concurrent.ThreadPoolExecutor(0, 4, 20, java.util.concurrent.TimeUnit.SECONDS,
+            new java.util.concurrent.SynchronousQueue<Runnable>(), new java.util.concurrent.ThreadFactory() {
+                public Thread newThread(Runnable r) { Thread t = new Thread(r, "ex2-dashcam-park"); t.setDaemon(true); return t; }
+            });
     private final Runnable parkCheck = new Runnable() {
         public void run() {
             if (closing) return;
             if (!checking) {
                 checking = true;
                 final boolean full = parkTicks++ % 8 == 0;
-                new Thread(() -> {
+                final Runnable job = () -> {
                     String why = null;
                     try {
                         Integer g = ReverseWatch.readGear(getContext().getApplicationContext());
                         if (g != null && g != ClimateKeeper.GEAR_P) why = "ออกจากเกียร์ P";
                     } catch (Throwable ignored) {}
-                    if (why == null && full) why = notParkedReason(getContext());
+                    try { if (why == null && full) why = notParkedReason(getContext()); } catch (Throwable ignored) {}   // โยนข้อผิดพลาด → ยังรีเซ็ต checking ด้านล่าง ไม่ให้การตรวจตายถาวร
                     final String fw = why;
                     ui.post(() -> {
                         checking = false;
@@ -311,7 +316,10 @@ final class DashCamPlayer extends Dialog {
                         Toast.makeText(getContext(), "ปิดตัวเล่นคลิป: " + fw, Toast.LENGTH_LONG).show();
                         dismiss();
                     });
-                }, "ex2-dashcam-park").start();
+                };
+                // pool เต็ม (RejectedExecutionException) ต้องไม่ทำให้ตัวตรวจ "ออกจาก P แล้วปิดตัวเล่น" ตาย → สำรองด้วยเธรดใหม่
+                try { PARK_POOL.execute(job); }
+                catch (Throwable e) { try { new Thread(job, "ex2-dashcam-park").start(); } catch (Throwable e2) { checking = false; } }
             }
             ui.postDelayed(this, 250);
         }

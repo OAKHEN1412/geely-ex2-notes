@@ -114,6 +114,7 @@ final class ClimateKeeper {
 
     /** คำสั่งเสียง kind "climate" (VoiceParse) · เรียกบนเธรด VHAL จาก VoiceCmd.exec */
     static String voice(Context app, VoiceParse.Cmd c) {
+        if (c.value == 1) return c.on ? PetMode.startNow(app) : PetMode.stopNow(app, "สั่งด้วยเสียง");   // โหมดสัตว์เลี้ยง → ผ่าน PetMode (preset + หน้าจอเต็ม)
         if (!c.on) return stop(app, "สั่งด้วยเสียง", false);
         int mode = c.value == 1 ? MODE_DOG : c.value == 2 ? MODE_CAMP : MODE_PRECOOL;
         int min = c.temp >= 1 ? Math.round(c.temp) : preMinutes(app);
@@ -161,6 +162,7 @@ final class ClimateKeeper {
                 ? String.format(Locale.US, "❄️ เปิดแอร์ล่วงหน้า %s° %d นาที%s", fmtT(temp), minutes, sWhy.isEmpty() ? "" : " (" + sWhy + ")")
                 : (mode == MODE_DOG ? "🐶 เริ่มโหมดสัตว์เลี้ยง " : "⛺ เริ่มโหมดแคมป์ ") + fmtT(temp) + "°";
         event(app, msg, false);
+        if (mode == MODE_DOG) PetMode.onStarted(app, temp, soc);
         return ok ? "✓ " + msg.substring(msg.indexOf(' ') + 1) : "⚠️ สั่งเปิดแอร์ไม่สำเร็จ — รถพร้อม (READY) อยู่ไหม?";
     }
 
@@ -184,6 +186,7 @@ final class ClimateKeeper {
         String msg = "หยุด" + MODE_NAMES[was] + (why == null || why.isEmpty() ? "" : " · " + why)
                 + (offDone ? " · ปิดแอร์แล้ว" : Boolean.TRUE.equals(acNow) ? " · แอร์ยังเปิดอยู่" : "");
         event(app, (alert ? "⚠️ " : "✓ ") + msg, alert);
+        if (was == MODE_DOG) PetMode.onStopped(app, why);
         return "✓ " + msg;
     }
 
@@ -219,6 +222,7 @@ final class ClimateKeeper {
         sGear = gear; sSoc = soc; sAc = ac; sTemp = temp;
         int min = minSoc(app);
         boolean park = sMode == MODE_DOG || sMode == MODE_CAMP;
+        if (sMode == MODE_DOG) PetMode.onTick(app, sTarget, soc, ac, sAcFails >= 2 && Boolean.FALSE.equals(ac), now);   // แจ้ง Telegram (เธรด VHAL เดิม ไม่เพิ่ม poll)
 
         if (park && gear != null && gear != GEAR_P) { stop(app, "เกียร์ออกจาก P", false, true); return; }
         sLowSocTicks = (soc != null && soc < min) ? sLowSocTicks + 1 : 0;   // ต้องต่ำติดกัน 2 รอบ (กันค่าหลอกครั้งเดียว)
@@ -334,7 +338,7 @@ final class ClimateKeeper {
 
     private static void pushOverlay(final Context app) {
         final int m = sMode;
-        if (m != MODE_DOG && m != MODE_CAMP) { hideOverlay(); return; }
+        if (m != MODE_CAMP) { hideOverlay(); return; }   // DOG ใช้ PetModeActivity แทน overlay
         MAIN.post(() -> ClimateOverlay.show(app, m));
     }
 
@@ -369,7 +373,7 @@ final class ClimateKeeper {
                     sMode = m; sTarget = (float) j.optDouble("t", DEF_TEMP); sFan = j.optInt("f"); sStartAt = j.optLong("s");
                     sEndAt = end; sWhy = j.optString("w"); sLastAcTry = 0; sSawAcOn = false;
                     Log.i(TAG, "คืน" + MODE_NAMES[m] + " หลัง process เริ่มใหม่");
-                    Vhal.thread().post(() -> { ensureTicking(app); pushOverlay(app); });
+                    Vhal.thread().post(() -> { ensureTicking(app); pushOverlay(app); if (m == MODE_DOG) PetMode.onRestored(app); });
                 } else Prefs.of(app).edit().remove(K_STATE).apply();
             } catch (Throwable t) { Prefs.of(app).edit().remove(K_STATE).apply(); }
         }

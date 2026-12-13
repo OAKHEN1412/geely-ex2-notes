@@ -70,11 +70,11 @@ final class DashCamPage extends LinearLayout {
         density = c.getResources().getDisplayMetrics().density;
         narrow = c.getResources().getDisplayMetrics().widthPixels / density < 1100;
         if (dark) {
-            SURFACE = 0xFF111827; SURFACE2 = 0xFF1E293B; TEXT = 0xFFF8FAFC; TEXT2 = 0xFF94A3B8; TEXT3 = 0xFF8291A7;
-            ACCENT = 0xFFD9693F; ACCENT_TEXT = 0xFFF08A62; ON_ACCENT = 0xFFFFFFFF; PRESSED = 0x26FFFFFF;
+            SURFACE = OakUi.SURFACE; SURFACE2 = OakUi.FILL; TEXT = OakUi.TXT; TEXT2 = OakUi.TXT2; TEXT3 = 0xFF8E8E96;
+            ACCENT = OakUi.ACC; ACCENT_TEXT = OakUi.ACC_TXT; ON_ACCENT = 0xFFFFFFFF; PRESSED = 0x26FFFFFF;
         } else {
             SURFACE = 0xFFFFFFFF; SURFACE2 = 0xFFE9EDF1; TEXT = 0xFF0F172A; TEXT2 = 0xFF475569; TEXT3 = 0xFF64748B;
-            ACCENT = 0xFFC2551F; ACCENT_TEXT = 0xFFB4532F; ON_ACCENT = 0xFFFFFFFF; PRESSED = 0x14000000;
+            ACCENT = OakUi.ACC; ACCENT_TEXT = 0xFF2F55C7; ON_ACCENT = 0xFFFFFFFF; PRESSED = 0x14000000;
         }
         setOrientation(VERTICAL);
         build();

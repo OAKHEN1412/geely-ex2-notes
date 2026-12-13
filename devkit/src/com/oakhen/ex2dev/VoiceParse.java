@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
 final class VoiceParse {
 
     static final class Cmd {
-        String kind;      // ac, temp, fan, drive, regen, media, app, charger, plan (app = ปลายทาง)
+        String kind;      // ac, temp, fan, drive, regen, media, app, charger, plan (app = ปลายทาง), split, split_last, split_end
         boolean on;       // ac
         float temp;       // temp
         int value;        // fan level / drive index (0 eco 1 comfort 2 sport) / regen index (0 ต่ำ 1 กลาง 2 สูง) / media keycode tag
@@ -77,6 +77,14 @@ final class VoiceParse {
         String s = norm(raw);
         if (s.isEmpty()) return null;
         Cmd c = new Cmd();
+        VoiceIntent vi = VoiceIntent.parse(raw);   // แบ่งจอ ("เปิด YouTube และแบ่งหน้าจอเปิด Map") — ตัวจับเดียวกับ VoiceAssistant
+        if (vi.kind == VoiceIntent.Kind.SPLIT) {
+            StringBuilder b = new StringBuilder();
+            for (String a : vi.apps) b.append(b.length() > 0 ? "|" : "").append(a);
+            c.kind = "split"; c.app = b.toString(); return c;
+        }
+        if (vi.kind == VoiceIntent.Kind.SPLIT_END) { c.kind = "split_end"; return c; }   // ปิดแบ่งจอ
+        if (vi.kind == VoiceIntent.Kind.SPLIT_LAST) { c.kind = "split_last"; return c; }   // แบ่งจอเดิม
         // "เปิด" มีตัว "ปิด" อยู่ข้างใน → ปิด ต้องไม่ตามหลัง เ
         boolean off = OFF.matcher(s).find() || has(s, "off");
         boolean openWord = s.startsWith("เปิด") || s.startsWith("open") || s.startsWith("launch") || s.startsWith("ขอ");
@@ -93,8 +101,8 @@ final class VoiceParse {
         }
 
         // --- แอร์ล่วงหน้า / โหมดสัตว์เลี้ยง / โหมดแคมป์ (ClimateKeeper) · value 0 ล่วงหน้า 1 สัตว์เลี้ยง 2 แคมป์ · temp = นาที · on=false หยุด ---
-        if (has(s, "ล่วงหน้า", "สัตว์เลี้ยง", "โหมดหมา", "โหมดแคมป์", "dog mode", "camp mode", "precool", "pre-cool")) {
-            c.kind = "climate"; c.on = !off && !has(s, "หยุด", "เลิก", "stop"); c.value = has(s, "สัตว์เลี้ยง", "โหมดหมา", "dog") ? 1 : has(s, "แคมป์", "camp") ? 2 : 0;
+        if (has(s, "ล่วงหน้า", "สัตว์เลี้ยง", "โหมดหมา", "โหมดสุนัข", "โหมดแมว", "โหมดแคมป์", "dog mode", "pet mode", "camp mode", "precool", "pre-cool")) {
+            c.kind = "climate"; c.on = !off && !has(s, "หยุด", "เลิก", "stop"); c.value = has(s, "สัตว์เลี้ยง", "โหมดหมา", "โหมดสุนัข", "โหมดแมว", "dog", "pet mode") ? 1 : has(s, "แคมป์", "camp") ? 2 : 0;
             float n = has(s, "องศา", "°") ? 0 : number(s.replace("ล่วงหน้า", "")); c.temp = n >= 1 && n <= 60 ? n : 0; return c;   // "…24 องศา" ไม่ใช่นาที   // "ล่วงหน้า" มีคำว่า ห้า
         }
 

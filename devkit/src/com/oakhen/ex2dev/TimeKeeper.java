@@ -23,6 +23,7 @@ final class TimeKeeper {
     static final long EVERY_MS = 6 * 3600 * 1000L;
     private static volatile String sLast = "ยังไม่ได้ตรวจ";
     private static Runnable sLoop;
+    private static android.os.HandlerThread sThread;
 
     private TimeKeeper() {}
 
@@ -30,7 +31,10 @@ final class TimeKeeper {
 
     static void start(Context ctx) {
         final Context app = ctx.getApplicationContext();
-        final Handler h = Vhal.thread();
+        // เธรดของตัวเอง — ห้ามใช้เธรด VHAL: ถามเวลาจากเน็ตตอนไม่มีเน็ต DNS ค้างได้ ~25 วิ/รอบ (ลองซ้ำทุก 1 นาที) ทำให้อ่านเกียร์/ค่ารถไม่ได้
+        // (WebDash live() หมดเวลา → parked() เท็จ = แบ่งจอ/กล้องตอบ "moving" · พบบนเครื่องจำลองไม่มีเน็ต 12 ธ.ค.)
+        if (sThread == null) { sThread = new android.os.HandlerThread("ex2-timekeeper", android.os.Process.THREAD_PRIORITY_BACKGROUND); sThread.start(); }
+        final Handler h = new Handler(sThread.getLooper());
         if (sLoop != null) h.removeCallbacks(sLoop);
         sLoop = new Runnable() {
             int tries;

@@ -11,7 +11,6 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
-import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -21,6 +20,7 @@ import java.util.List;
  *  - ลาก = ปรับขนาดสองหน้าต่างข้าง ๆ (resizeTask ทั้งคู่ — ทั้งสองเป็น freeform อยู่แล้ว เลยปรับได้ในคำสั่งเดียว ไม่กระโดด)
  *  - แตะปุ่ม ⇄ = สลับตำแหน่งสองแอพ
  * ขนาดต่ำสุดต่อหน้าต่าง MIN_W px · resize ระหว่างลากจำกัดทุก ~60ms (ไม่ถล่ม binder)
+ * หน้าตาตาม OakUi: เส้นเทาเข้มมุมมน + ปุ่มกลมพื้นปุ่ม ขอบฟ้า ไอคอนลูกศรสองทาง (วาดเอง ไม่ใช้ตัวอักษร ⇄)
  */
 final class SplitDividers {
     static final int MIN_W = 420, GAP = 4;
@@ -28,6 +28,7 @@ final class SplitDividers {
     private static final List<WindowManager.LayoutParams> sLps = new ArrayList<WindowManager.LayoutParams>();
     private static int[] sTasks;
     private static Rect[] sRects;
+    private static int sGap = GAP;   // ร่องระหว่างหน้าต่างตามกรอบที่รับมา (ชุดธรรมดา 0 · ชุดเก่า 4)
     private static Handler sMain;
 
     private SplitDividers() {}
@@ -42,6 +43,7 @@ final class SplitDividers {
         clearNow(app);
         if (tasks == null || tasks.length < 2) return;
         sTasks = tasks.clone();
+        sGap = rects.length > 1 ? Math.max(0, rects[1].left - rects[0].right) : GAP;
         sRects = new Rect[rects.length];
         for (int i = 0; i < rects.length; i++) sRects[i] = new Rect(rects[i]);
         WindowManager wm = (WindowManager) app.getSystemService(Context.WINDOW_SERVICE);
@@ -49,17 +51,16 @@ final class SplitDividers {
             final int idx = i;
             FrameLayout v = new FrameLayout(app);
             View line = new View(app);
-            line.setBackgroundColor(0xFF3C4043);
+            line.setBackground(OakUi.round(app, OakUi.PRESS, 3));
             v.addView(line, new FrameLayout.LayoutParams(dp(app, 6), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER_HORIZONTAL));
-            TextView grip = new TextView(app);
-            grip.setText("⇄");
-            grip.setTextColor(0xFFF2EFE9);
-            grip.setTextSize(22);
-            grip.setGravity(Gravity.CENTER);
+            FrameLayout grip = new FrameLayout(app);
             GradientDrawable bg = new GradientDrawable();
-            bg.setColor(0xFFD97757);
+            bg.setColor(OakUi.FILL);
             bg.setShape(GradientDrawable.OVAL);
+            bg.setStroke(dp(app, 2), OakUi.ACC);
             grip.setBackground(bg);
+            grip.addView(OakUi.icon(app, OakUi.Ic.SWAP, OakUi.TXT), new FrameLayout.LayoutParams(dp(app, 24), dp(app, 24), Gravity.CENTER));
+            grip.setContentDescription("ลากเพื่อปรับขนาด แตะเพื่อสลับ");
             v.addView(grip, new FrameLayout.LayoutParams(dp(app, 46), dp(app, 46), Gravity.CENTER));
             final WindowManager.LayoutParams lp = new WindowManager.LayoutParams(dp(app, 46), 10,
                     WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -133,8 +134,8 @@ final class SplitDividers {
         private void setBoundary(int b) {
             int lo = sRects[i].left + MIN_W, hi = sRects[i + 1].right - MIN_W;
             b = Math.max(lo, Math.min(hi, b));
-            sRects[i].right = b - GAP / 2;
-            sRects[i + 1].left = b + GAP / 2;
+            sRects[i].right = b - sGap / 2;
+            sRects[i + 1].left = sRects[i].right + sGap;
             relayout(app, i);
         }
 
@@ -143,8 +144,8 @@ final class SplitDividers {
             // ความกว้างย้ายตามแอพ: แอพที่ไปทางซ้ายได้ความกว้างเดิมของมัน
             int wLeft = sRects[i + 1].width();
             int start = sRects[i].left, end = sRects[i + 1].right;
-            sRects[i].right = Math.max(start + MIN_W, Math.min(end - MIN_W - GAP, start + wLeft));
-            sRects[i + 1].left = sRects[i].right + GAP;
+            sRects[i].right = Math.max(start + MIN_W, Math.min(end - MIN_W - sGap, start + wLeft));
+            sRects[i + 1].left = sRects[i].right + sGap;
             relayout(app, i);
             pushPair(i);
             SplitBackButtons.onSwap(app, i, sRects);   // ช่อง/ชุดล่าสุดตามลำดับใหม่

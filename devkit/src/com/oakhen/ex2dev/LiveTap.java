@@ -44,7 +44,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 final class LiveTap {
     static final String TAG = "EX2LiveTap";
     static final int PORT = 47810;
-    static final String PREF = "live_ai";                     // สวิตช์ฟีเจอร์ ค่าเริ่มเปิด
+    static final String PREF = "live_ai";                     // สวิตช์ฟีเจอร์ · ค่าเริ่มปิด (9 ธ.ค. ผู้ใช้ถอดแอป AI ออก — หนักรถ)
     static final String PKG = "com.oakhen.perception";
     static final File OLD_KEY_FILE = new File("/sdcard/EX2DASH/live.key");   // เลิกใช้แล้ว · ลบทิ้งตอนเริ่ม
     static final long CAR_STALE_MS = 1500;
@@ -71,7 +71,7 @@ final class LiveTap {
 
     static synchronized void boot(Context c) {
         sApp = c.getApplicationContext();
-        if (!Prefs.get(sApp, PREF, true)) { Log.i(TAG, "ปิดอยู่ (pref " + PREF + ")"); return; }
+        if (!Prefs.get(sApp, PREF, false)) { Log.i(TAG, "ปิดอยู่ (pref " + PREF + ")"); return; }
         if (sServer != null) return;
         try {
             ServerSocket ss = new ServerSocket();
@@ -89,7 +89,7 @@ final class LiveTap {
     /** เปิด/ปิดตาม pref (เผื่อหน้าตั้งค่า/คำสั่งในอนาคต) */
     static synchronized void apply(Context c) {
         sApp = c.getApplicationContext();
-        if (Prefs.get(sApp, PREF, true)) boot(sApp);
+        if (Prefs.get(sApp, PREF, false)) boot(sApp);
         else if (sServer != null) { try { sServer.close(); } catch (Throwable ignored) {} sServer = null; }
     }
 

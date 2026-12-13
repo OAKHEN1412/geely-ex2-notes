@@ -49,6 +49,12 @@ BUILD_N=$(git -C "$REPO" rev-list --count HEAD)
 TOKEN_FILE="$REPO/_signing-kit/update-token.txt"   # GitHub fine-grained token: repo นี้ · Contents อ่านอย่างเดียว (git ไม่เก็บ _signing-kit/)
 mkdir -p "$WORK/assets"
 cp "$REPO/devkit/data/chargers_th.json" "$WORK/assets/" 2>/dev/null || echo "    (ไม่มี devkit/data/chargers_th.json — รัน py tools/fetch_chargers.py)"
+# ภาพรถ EX2 จริงในการ์ดหน้าหลัก (ลิขสิทธิ์ Geely · repo เป็น public → ไฟล์อยู่ใน _build/private_assets/ ที่ git ไม่เก็บ · ไม่มี = ข้าม แอปใช้รถวาดเองแทน)
+if [ -s "$REPO/_build/private_assets/ex2_card.png" ]; then
+  mkdir -p "$WORK/assets/oakhen" && cp "$REPO/_build/private_assets/ex2_card.png" "$WORK/assets/oakhen/ex2_card.png" && echo "    ภาพรถ EX2: ใส่แล้ว (assets/oakhen/ex2_card.png)"
+else
+  echo "    (ไม่มี _build/private_assets/ex2_card.png — การ์ดรถใช้ภาพวาดเอง)"
+fi
 if [ -s "$TOKEN_FILE" ]; then
   { echo "repo=OAKHEN1412/geely-ex2-notes"; printf "token=%s
 " "$(tr -d ' 
@@ -105,6 +111,13 @@ w=sys.argv[1]; mp=w+"/AndroidManifest.xml"; s=io.open(mp,encoding='utf-8').read(
 _m='<activity android:exported="true" android:name="com.geely.ex2.tools.MainActivity"'
 assert _m in s, "MainActivity tag changed"
 s=s.replace(_m, _m+' android:label="ตั้งค่ารถ EX2"',1)
+# ไอคอนเดียว (12 ธ.ค.): ถอด LAUNCHER ของหน้าจอเดิม → หน้ารวมแอปเหลือ "EX2 BY OAKHEN" อันเดียว
+#   MainActivity ยัง exported + MAIN อยู่ → OAKHEN (SettingsActivity CAR_MAIN) และระบบยังเปิดหน้าเดิมแบบระบุชื่อได้
+import re as _re
+_i=s.index(_m); _j=s.index('</activity>',_i)
+_blk=s[_i:_j]; _blk2=_re.sub(r'\s*<category android:name="android.intent.category.LAUNCHER"/>','',_blk,count=1)
+assert _blk2!=_blk, "MainActivity LAUNCHER not found"
+s=s[:_i]+_blk2+s[_j:]
 inj='''        <service android:name="com.oakhen.ex2dev.DevService" android:exported="false" android:directBootAware="true" android:foregroundServiceType="dataSync"/>
         <receiver android:name="com.oakhen.ex2dev.DevStartReceiver" android:exported="true" android:directBootAware="true">
             <intent-filter>
@@ -125,6 +138,13 @@ inj='''        <service android:name="com.oakhen.ex2dev.DevService" android:expo
         <activity android:name="com.oakhen.ex2dev.VoicePermActivity" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true" android:taskAffinity="com.oakhen.ex2dev.voiceperm"/>
         <!-- แบ่งจอรวมอยู่ในหน้า OAKHEN (SettingsActivity) + กล่องลอยแล้ว — ไม่มีไอคอนแยก -->
         <activity android:name="com.oakhen.ex2dev.SplitActivity" android:exported="false" android:label="แบ่งจอ" android:theme="@android:style/Theme.Material" android:excludeFromRecents="true" android:taskAffinity="com.oakhen.ex2dev.split" android:launchMode="singleTask" android:resizeableActivity="false"/>
+        <activity android:name="com.oakhen.ex2dev.TeslaHomeActivity" android:exported="true" android:label="OAKHEN Home" android:theme="@android:style/Theme.Black.NoTitleBar" android:launchMode="singleTask" android:taskAffinity="com.oakhen.ex2dev.teslahome" android:stateNotNeeded="true" android:clearTaskOnLaunch="true" android:excludeFromRecents="true" android:resizeableActivity="false" android:screenOrientation="landscape">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.HOME"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+        </activity>
     </application>'''
 if 'android.permission.DEVICE_POWER' not in s:
     s=s.replace('<uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"/>',
@@ -147,6 +167,10 @@ if 'android.permission.RECORD_AUDIO' not in s:   # สั่งงานด้�
                 '<uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"/>\n    <uses-permission android:name="android.permission.RECORD_AUDIO"/>', 1)
 if 'com.oakhen.ex2dev.DevService' not in s:
     s=s.replace('    </application>', inj, 1)
+if 'com.oakhen.ex2dev.NavFeed' not in s:   # อ่านนำทาง Google Maps + เพลง (NotificationListenerService)
+    s=s.replace('    </application>', '        <service android:name="com.oakhen.ex2dev.NavFeed" android:exported="true" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"><intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter></service>\n    </application>', 1)
+if 'com.oakhen.ex2dev.PetModeActivity' not in s:   # โหมดสัตว์เลี้ยง หน้าจอเต็ม
+    s=s.replace('    </application>', '        <activity android:name="com.oakhen.ex2dev.PetModeActivity" android:exported="false" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" android:launchMode="singleTask" android:excludeFromRecents="true"/>\n    </application>', 1)
 # ผู้ช่วยสั่งเสียง: ไมค์ (ขอตอนรันไทม์ผ่าน VoicePermActivity หรือ pm grant) + เน็ต (SpeechRecognizer ของ Google / LLM)
 for perm in ('android.permission.RECORD_AUDIO','android.permission.INTERNET'):
     if 'name="'+perm+'"' not in s:

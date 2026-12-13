@@ -159,8 +159,8 @@ final class CarCam {
                 + "  while :; do\n"
                 + "    [ \"$(getprop evs.camera.power)\" = 0 ] && { sleep 2; continue; }\n"   // รถหลับ กล้องดับ → รอเงียบ ๆ
                 + "    setprop $P 1; i=0\n"
-                + "    while [ \"$(getprop $P)\" = 1 ]; do i=$((i+1)); [ $i -gt 150 ] && break; done\n"
-                + "    if [ $i -gt 150 ]; then setprop $P 0; sleep 1; continue; fi\n"
+                + "    while [ \"$(getprop $P)\" = 1 ]; do i=$((i+1)); [ $i -gt 60 ] && break; sleep 0.01; done\n"   // พัก 10 ms ต่อรอบ: เดิม fork getprop รัวไม่พัก กิน CPU (Fable 12 ธ.ค.)
+                + "    if [ $i -gt 60 ]; then setprop $P 0; sleep 1; continue; fi\n"
                 + "    sleep 0.02\n"
                 + "    cat $M/f.yuv || break\n"
                 + "  done; } | toybox nc 127.0.0.1 $PORT\n";
@@ -530,6 +530,7 @@ final class CarCam {
                     // ผู้ใช้เลือก (2 ธ.ค.): ติดเครื่อง (กล้องตัวรถเปิด) ก็อัด · อัดไปจนรถดับ
                     if (camOn()) {
                         offSince = 0;
+                        if (MovieMode.camHold()) continue;   // MovieMode หยุดกล้องไว้ให้ดูวิดีโอตอนจอด → อย่าเปิดซ้ำ
                         // เปิดไม่ติด (Termux/adb) → ลองใหม่ทุก 60 วิ ไม่ถี่กว่านั้น
                         if ((!sRun || !sRec) && now - lastTry > 60_000) { lastTry = now; start(sApp, true, sFps); }
                     } else if (sRun && sRec) {

@@ -9,7 +9,6 @@ import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.view.Gravity;
@@ -31,16 +30,16 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * หน้า OAKHEN — แบบหน้า Settings ของ iPad: แถบหมวดซ้าย + เนื้อหาขวา (จอแคบ/แบ่งจอ = แถบหมวดด้านบน)
- * ดีไซน์ตามหลัก apple-ux-ui: โทเคนสีชุดเดียว (มืด/สว่าง/ตามระบบ), กลุ่มแบบ inset, ปุ่ม ≥ 64px สำหรับจอรถ,
- * ข้อความสั้น — คำอธิบายยาวไปอยู่ใต้กลุ่ม (footnote)
+ * หน้า OAKHEN — ดีไซน์เดียวกับหน้าหลักสไตล์ Tesla (สี/ระยะ/ฟอนต์/ไอคอนจาก OakUi):
+ * การ์ดเมนูหมวดซ้าย + เนื้อหาขวาเป็นการ์ดมุม 28 บนพื้นดำ OLED (จอแคบ/แบ่งจอ = แท็บหมวดด้านบน)
+ * ปุ่ม/แถว ≥ 64dp สำหรับจอรถ, pressed state จาง 120ms, ไอคอนเส้นสีเดียว, ข้อความสั้น — คำอธิบายยาวอยู่ใต้การ์ด
  * ฟังก์ชันทั้งหมดเหมือนเดิม: กล่องลอย/แบ่งจอ/Wi-Fi/เวลา/เข็มทิศ/หน้าเว็บ/Claude/เสียง/ปุ่มพวงมาลัย/ทริป/อัปเดต/ฟีเจอร์ Geely
  */
 public class SettingsActivity extends Activity {
 
     // ---------- โทเคนธีม (ตั้งค่าใน applyTheme) ----------
     static final String K_THEME = "ui_theme", K_PAGE = "ui_page";   // theme: auto / dark / light
-    private int BG, SIDEBAR, SURFACE, SURFACE2, SEP, TEXT, TEXT2, TEXT3, ACCENT, ACCENT_TEXT, ON_ACCENT, PRESSED;
+    private int BG, SIDEBAR, SURFACE, SURFACE2, SEP, TEXT, TEXT2, TEXT3, ACCENT, ACCENT_TEXT, ON_ACCENT, PRESSED, TRACK_OFF;
     private static final int GREEN = 0xFF30D158, RED = 0xFFFF453A, ORANGE = 0xFFFF9F0A;
     private boolean dark;
 
@@ -52,10 +51,11 @@ public class SettingsActivity extends Activity {
     private LinearLayout content;       // เนื้อหาหน้าขวา
     private ScrollView contentScroll;
     private final List<View> navItems = new ArrayList<View>();
+    private final List<IconDrawable> navIcons = new ArrayList<IconDrawable>();   // null = แท็บแบบชิป (จอแคบ)
     private int page;
     private boolean narrow;
 
-    // หมวด: ไอคอน Lucide, ชื่อ, สีพื้นไอคอน (ไอคอนขาวบนสีทึบ — คอนทราสต์ ≥ 4.5:1)
+    // หมวด: ไอคอน Lucide, ชื่อ, สี (ไม่ใช้แล้ว — ไอคอนสีเดียวตามดีไซน์ Tesla · เก็บไว้ให้ตารางเดิมไม่เปลี่ยน)
     private static final String[][] PAGES = {
             {"house", "ภาพรวม", "#D9693F"},
             {"monitor", "หน้าจอ & กล่องลอย", "#2563EB"},
@@ -86,15 +86,15 @@ public class SettingsActivity extends Activity {
         boolean sysNight = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         dark = t.equals("dark") || (t.equals("auto") && sysNight);
         if (dark) {
-            // ui-ux-pro-max: Digital Signage/Kiosk (high-contrast dark) — ตัวหนังสือรอง #94A3B8 บนการ์ด = 6.6:1
-            BG = 0xFF020617; SIDEBAR = 0xFF0B1120; SURFACE = 0xFF111827; SURFACE2 = 0xFF1E293B; SEP = 0xFF334155;
-            TEXT = 0xFFF8FAFC; TEXT2 = 0xFF94A3B8; TEXT3 = 0xFF8291A7; ACCENT = 0xFFD9693F; ACCENT_TEXT = 0xFFF08A62;
-            ON_ACCENT = 0xFFFFFFFF; PRESSED = 0x26FFFFFF;
+            // OakUi (Tesla OLED): ตัวหนังสือรอง #A1A1AA บนการ์ด #101113 = 7.6:1 · accent ตัวหนังสือ #8AA6FF = 7.9:1
+            BG = OakUi.BG; SIDEBAR = OakUi.SURFACE; SURFACE = OakUi.SURFACE; SURFACE2 = OakUi.FILL; SEP = 0xFF232428;
+            TEXT = OakUi.TXT; TEXT2 = OakUi.TXT2; TEXT3 = OakUi.TXT3; ACCENT = OakUi.ACC; ACCENT_TEXT = OakUi.ACC_TXT;
+            ON_ACCENT = OakUi.ON_ACC; PRESSED = OakUi.PRESS; TRACK_OFF = OakUi.TRACK_OFF;
         } else {
-            // สว่าง: slate — ตัวหนังสือรอง #475569 = 7.5:1, ตัวเล็ก #64748B = 4.8:1, สีแบรนด์ตัวหนังสือ #B4532F = 5:1
-            BG = 0xFFF1F5F9; SIDEBAR = 0xFFE2E8F0; SURFACE = 0xFFFFFFFF; SURFACE2 = 0xFFE9EDF1; SEP = 0xFFE2E8F0;
-            TEXT = 0xFF0F172A; TEXT2 = 0xFF475569; TEXT3 = 0xFF64748B; ACCENT = 0xFFC2551F; ACCENT_TEXT = 0xFFB4532F;
-            ON_ACCENT = 0xFFFFFFFF; PRESSED = 0x14000000;
+            // สว่าง: ชุดเดียวกันแบบกลับสี — ตัวหนังสือรอง #52525B = 7.7:1 · accent ตัวหนังสือ #2F55C7 = 6.3:1 บนขาว
+            BG = 0xFFF2F2F5; SIDEBAR = 0xFFFFFFFF; SURFACE = 0xFFFFFFFF; SURFACE2 = 0xFFE9E9EE; SEP = 0xFFE4E4E9;
+            TEXT = 0xFF111113; TEXT2 = 0xFF52525B; TEXT3 = 0xFF8E8E96; ACCENT = OakUi.ACC; ACCENT_TEXT = 0xFF2F55C7;
+            ON_ACCENT = 0xFFFFFFFF; PRESSED = 0xFFDCDCE2; TRACK_OFF = 0xFFC7C7CC;
         }
         Window w = getWindow();
         w.setStatusBarColor(BG);
@@ -104,25 +104,32 @@ public class SettingsActivity extends Activity {
     private void build() {
         narrow = getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density < 1100;
         navItems.clear();
+        navIcons.clear();
+        OakUi.SafeFrame frame = new OakUi.SafeFrame(this);   // เนื้อหาจบที่ y=968 (แถบระบบรถทับ 968–1080)
+        frame.setBackgroundColor(BG);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(narrow ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-        root.setBackgroundColor(BG);
+        // ขอบจอ 32 · ขวา 56 เว้นกล่อง ☰ ที่ขอบขวา (y≈360–440) เหมือนหน้าหลัก
+        if (!narrow) root.setPadding(dp(OakUi.EDGE), dp(24), dp(56), dp(24));
+        frame.addView(root, new FrameLayout.LayoutParams(-1, -1));
 
         if (narrow) root.addView(topTabs(), new LinearLayout.LayoutParams(-1, -2));
-        else root.addView(sidebar(), new LinearLayout.LayoutParams(dp(380), -1));
+        else root.addView(sidebar(), new LinearLayout.LayoutParams(dp(360), -1));
 
         contentScroll = new ScrollView(this);
         contentScroll.setFillViewport(true);
         contentScroll.setVerticalScrollBarEnabled(false);
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        int side = narrow ? dp(20) : dp(48);
-        content.setPadding(side, dp(narrow ? 12 : 36), side, dp(40));   // ชิดซ้ายถัดจากแถบหมวด
+        int side = narrow ? dp(OakUi.GAP) : 0;
+        content.setPadding(side, dp(narrow ? 8 : 8), side, dp(OakUi.EDGE));
         FrameLayout center = new FrameLayout(this);   // จำกัดความกว้างให้อ่านง่าย
-        center.addView(content, new FrameLayout.LayoutParams(narrow ? -1 : Math.min(dp(1300), getResources().getDisplayMetrics().widthPixels - dp(380)), -2, Gravity.START));
+        center.addView(content, new FrameLayout.LayoutParams(narrow ? -1 : Math.min(dp(1300), getResources().getDisplayMetrics().widthPixels - dp(360 + OakUi.EDGE + OakUi.GAP + 56)), -2, Gravity.START));
         contentScroll.addView(center);
-        root.addView(contentScroll, new LinearLayout.LayoutParams(narrow ? -1 : 0, narrow ? 0 : -1, 1f));
-        setContentView(root);
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(narrow ? -1 : 0, narrow ? 0 : -1, 1f);
+        if (!narrow) cl.leftMargin = dp(OakUi.GAP);   // ระยะห่างระหว่างการ์ด 16
+        root.addView(contentScroll, cl);
+        setContentView(frame);
         showPage(page);
     }
 
@@ -131,57 +138,82 @@ public class SettingsActivity extends Activity {
     private View sidebar() {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.VERTICAL);
-        bar.setBackgroundColor(SIDEBAR);
-        bar.setPadding(dp(20), dp(28), dp(20), dp(20));
+        bar.setBackground(round(SIDEBAR, OakUi.R_CARD));
+        bar.setPadding(dp(16), dp(28), dp(16), dp(16));
 
         TextView brand = text("OAKHEN", 30, TEXT, true);
+        brand.setPadding(dp(16), 0, dp(16), 0);
         bar.addView(brand);
-        TextView sub = text("EX2 · build " + AppUpdater.ownBuild(this), 15, TEXT2, false);
-        bar.addView(sub, lp(-1, -2, 0, dp(2)));
+        TextView sub = text("EX2 · build " + AppUpdater.ownBuild(this), 16, TEXT2, false);
+        sub.setPadding(dp(16), 0, dp(16), 0);
+        bar.addView(sub, lp(-1, -2, 0, dp(6)));
 
         ScrollView sv = new ScrollView(this);
         sv.setVerticalScrollBarEnabled(false);
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         sv.addView(list);
-        bar.addView(sv, lp(-1, 0, 1f, dp(24)));
-        for (int i = 0; i < PAGES.length; i++) list.addView(navItem(i), lp(-1, dp(64), 0, i == 0 ? 0 : dp(4)));
+        bar.addView(sv, lp(-1, 0, 1f, dp(20)));
+        for (int i = 0; i < PAGES.length; i++) list.addView(navItem(i), lp(-1, dp(OakUi.BTN_H), 0, i == 0 ? 0 : dp(4)));
+
+        // ทางเข้าหน้าตั้งค่ารถเดิม (CAR_MAIN) — อยู่ล่างสุดของเมนูเสมอ
+        LinearLayout carBtn = new LinearLayout(this);
+        carBtn.setGravity(Gravity.CENTER_VERTICAL);
+        carBtn.setPadding(dp(16), 0, dp(16), 0);
+        carBtn.setBackground(pressable(SURFACE2, 20));
+        carBtn.addView(icon("car", TEXT, 26));
+        TextView ct = text("ตั้งค่ารถเดิม (Geely)", 19, TEXT, true);
+        LinearLayout.LayoutParams ctl = lp(0, -2, 1f, 0);
+        ctl.leftMargin = dp(16);
+        carBtn.addView(ct, ctl);
+        carBtn.addView(icon("chevron-right", TEXT2, 24));
+        carBtn.setClickable(true);
+        carBtn.setOnClickListener(v -> openCar(null));
+        bar.addView(carBtn, lp(-1, dp(OakUi.BTN_H), 0, dp(12)));
         return bar;
     }
 
     private View navItem(final int i) {
         LinearLayout it = new LinearLayout(this);
         it.setGravity(Gravity.CENTER_VERTICAL);
-        it.setPadding(dp(12), 0, dp(12), 0);
-        it.addView(iconTile(PAGES[i][0], PAGES[i][2], 40), lp(dp(40), dp(40), 0, 0));
+        it.setPadding(dp(16), 0, dp(16), 0);
+        IconDrawable ic = new IconDrawable(PAGES[i][0], TEXT2);
+        View iv = new View(this);
+        iv.setBackground(ic);
+        iv.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        it.addView(iv, lp(dp(26), dp(26), 0, 0));
         TextView t = text(PAGES[i][1], 19, TEXT, false);
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams tl = lp(0, -2, 1f, 0);
-        tl.leftMargin = dp(14);
+        tl.leftMargin = dp(16);
         it.addView(t, tl);
         it.setClickable(true);
         it.setOnClickListener(v -> showPage(i));
         it.setTag(t);
         navItems.add(it);
+        navIcons.add(ic);
         return it;
     }
 
     private View topTabs() {
         HorizontalScrollView hs = new HorizontalScrollView(this);
         hs.setHorizontalScrollBarEnabled(false);
-        hs.setBackgroundColor(SIDEBAR);
+        hs.setBackgroundColor(BG);
         LinearLayout row = new LinearLayout(this);
-        row.setPadding(dp(12), dp(10), dp(12), dp(10));
+        row.setPadding(dp(OakUi.GAP), dp(12), dp(OakUi.GAP), dp(8));
         hs.addView(row);
         for (int i = 0; i < PAGES.length; i++) {
             final int k = i;
-            TextView chip = text(PAGES[i][1], 17, TEXT, false);
+            TextView chip = text(PAGES[i][1], 18, TEXT, false);
             chip.setGravity(Gravity.CENTER);
-            chip.setPadding(dp(18), 0, dp(18), 0);
+            chip.setPadding(dp(24), 0, dp(24), 0);
             chip.setClickable(true);
             chip.setOnClickListener(v -> showPage(k));
             chip.setTag(chip);
             navItems.add(chip);
-            LinearLayout.LayoutParams l = lp(-2, dp(52), 0, 0);
+            navIcons.add(null);
+            LinearLayout.LayoutParams l = lp(-2, dp(OakUi.BTN_H), 0, 0);
             l.rightMargin = dp(8);
             row.addView(chip, l);
         }
@@ -192,10 +224,17 @@ public class SettingsActivity extends Activity {
         for (int i = 0; i < navItems.size(); i++) {
             View v = navItems.get(i);
             boolean sel = i == page;
-            v.setBackground(sel ? round(ACCENT, 14) : pressable(0x00000000, 14));
+            IconDrawable ic = i < navIcons.size() ? navIcons.get(i) : null;
             TextView t = (TextView) v.getTag();
-            t.setTextColor(sel ? ON_ACCENT : TEXT);
-            t.setTypeface(sel ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            if (ic == null) {   // ชิปบนสุด (จอแคบ): เลือกอยู่ = พื้น accent
+                v.setBackground(sel ? round(ACCENT, OakUi.R_PILL) : pressable(SURFACE2, OakUi.R_PILL));
+                t.setTextColor(sel ? ON_ACCENT : TEXT);
+            } else {            // เมนูซ้าย: เลือกอยู่ = พื้นปุ่ม + ไอคอน accent
+                v.setBackground(sel ? round(SURFACE2, 20) : pressable(0x00000000, 20));
+                t.setTextColor(sel ? TEXT : TEXT2);
+                ic.setColor(sel ? ACCENT_TEXT : TEXT2);
+            }
+            t.setTypeface(sel ? OakUi.medium() : OakUi.regular());
         }
     }
 
@@ -207,7 +246,9 @@ public class SettingsActivity extends Activity {
         swcList = null;
         highlightNav();
         content.removeAllViews();
-        content.addView(text(PAGES[i][1], narrow ? 30 : 38, TEXT, true));
+        TextView title = text(PAGES[i][1], narrow ? 30 : 38, TEXT, true);
+        title.setPadding(dp(8), 0, 0, 0);
+        content.addView(title, lp(-1, -2, 0, dp(16)));
         switch (i) {
             case 0: pageOverview(); break;
             case 1: pageDisplay(); break;
@@ -232,18 +273,19 @@ public class SettingsActivity extends Activity {
 
     private void pageOverview() {
         LinearLayout tiles = new LinearLayout(this);
-        content.addView(tiles, lp(-1, -2, 0, dp(24)));
+        content.addView(tiles, lp(-1, -2, 0, dp(OakUi.GAP + 8)));
         liveSoc = statTile(tiles, "แบตเตอรี่", true);
         liveRange = statTile(tiles, "วิ่งได้อีก", false);
         liveGear = statTile(tiles, "เกียร์", false);
         liveAir = statTile(tiles, "แอร์", false);
-        liveNote = text("กำลังอ่านค่าจากรถ…", 15, TEXT3, false);
-        content.addView(liveNote, lp(-1, -2, 0, dp(10)));
+        liveNote = text("กำลังอ่านค่าจากรถ…", 16, TEXT2, false);
+        liveNote.setPadding(dp(8), 0, dp(8), 0);
+        content.addView(liveNote, lp(-1, -2, 0, dp(12)));
 
         header("ทางลัด");
         LinearLayout r1 = new LinearLayout(this), r2 = new LinearLayout(this);
-        content.addView(r1, lp(-1, -2, 0, dp(8)));
-        content.addView(r2, lp(-1, -2, 0, dp(12)));
+        content.addView(r1, lp(-1, -2, 0, dp(12)));
+        content.addView(r2, lp(-1, -2, 0, dp(OakUi.GAP)));
         bigAction(r1, "mic", "สั่งด้วยเสียง", "#DB2777", true, v -> VoiceCmd.toggle(app));
         bigAction(r1, "columns-2", "แบ่งจอ", "#2563EB", false, v -> start(SplitActivity.class, true));
         bigAction(r1, "route", "ทริป & ค่าไฟ", "#16A34A", false, v -> start(TripActivity.class, false));
@@ -286,7 +328,7 @@ public class SettingsActivity extends Activity {
     private void pageDisplay() {
         boxChildren.clear();
         LinearLayout g = group("กล่องลอย ☰");
-        final Switch master = rowSwitch(g, "แสดงกล่องลอย", "ปุ่ม ☰ ที่ขอบซ้ายของจอ — เข้าหน้านี้ / สั่งเสียง / แบ่งจอ", Prefs.KEY_FLOATING, true);
+        final Switch master = rowSwitch(g, "แสดงกล่องลอย", "ปุ่ม ☰ ที่ขอบขวาของจอ — เข้าหน้านี้ / สั่งเสียง / แบ่งจอ", Prefs.KEY_FLOATING, true);
         master.setOnCheckedChangeListener((b, on) -> {
             sp.edit().putBoolean(Prefs.KEY_FLOATING, on).apply();
             if (on) FloatingBox.show(app); else FloatingBox.hide(app);
@@ -334,8 +376,8 @@ public class SettingsActivity extends Activity {
         header("ปุ่มพวงมาลัย");
         LinearLayout card = surface();
         content.addView(card, lp(-1, -2, 0, dp(8)));
-        swcStatus = text("", 15, TEXT2, false);
-        swcStatus.setPadding(dp(20), dp(16), dp(20), dp(4));
+        swcStatus = text("", 16, TEXT2, false);
+        swcStatus.setPadding(dp(28), dp(20), dp(28), dp(4));
         card.addView(swcStatus);
         swcList = new LinearLayout(this);
         swcList.setOrientation(LinearLayout.VERTICAL);
@@ -348,7 +390,7 @@ public class SettingsActivity extends Activity {
     private void renderSwc() {
         if (swcList == null) return;
         List<SwcWatch.Seen> seen = SwcWatch.seen();
-        swcStatus.setText("กดปุ่มบนพวงมาลัย ชื่อปุ่มจะขึ้นสีส้ม · " + SwcWatch.status());
+        swcStatus.setText("กดปุ่มบนพวงมาลัย ชื่อปุ่มจะขึ้นสีฟ้า · " + SwcWatch.status());
         List<Integer> props = new ArrayList<Integer>();
         for (int k : SwcWatch.KNOWN) props.add(k);
         for (SwcWatch.Seen s : seen) if (!props.contains(s.prop)) props.add(s.prop);
@@ -367,14 +409,14 @@ public class SettingsActivity extends Activity {
             if (i > 0) swcList.addView(sep());
             LinearLayout row = new LinearLayout(this);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(20), 0, dp(14), 0);
-            row.setMinimumHeight(dp(76));
+            row.setPadding(dp(28), dp(6), dp(16), dp(6));
+            row.setMinimumHeight(dp(OakUi.ROW_H + 8));
             boolean fresh = s != null && System.currentTimeMillis() - s.at < 1500;
             TextView name = text(SwcWatch.name(p) + (fresh ? (s.lastLong ? "  ● กดค้าง" : "  ● กด") : ""), 19, fresh ? ACCENT_TEXT : TEXT, fresh);
             row.addView(name, lp(0, -2, 1f, 0));
-            row.addView(swcPill(p, false), lp(dp(240), dp(62), 0, 0));
-            LinearLayout.LayoutParams l2 = lp(dp(240), dp(62), 0, 0);
-            l2.leftMargin = dp(10);
+            row.addView(swcPill(p, false), lp(dp(240), dp(OakUi.BTN_H), 0, 0));
+            LinearLayout.LayoutParams l2 = lp(dp(240), dp(OakUi.BTN_H), 0, 0);
+            l2.leftMargin = dp(12);
             row.addView(swcPill(p, true), l2);
             swcList.addView(row);
         }
@@ -392,8 +434,8 @@ public class SettingsActivity extends Activity {
         LinearLayout pill = new LinearLayout(this);
         pill.setOrientation(LinearLayout.VERTICAL);
         pill.setGravity(Gravity.CENTER);
-        pill.setBackground(pressable(set ? ACCENT : SURFACE2, 14));
-        TextView k = text(longPress ? "กดค้าง" : "กดสั้น", 15, set ? 0xE6FFFFFF : TEXT2, false);
+        pill.setBackground(set ? OakUi.pressBg(this, ACCENT, 0xFF3358C0, 20) : pressable(SURFACE2, 20));
+        TextView k = text(longPress ? "กดค้าง" : "กดสั้น", 14, set ? 0xE6FFFFFF : TEXT2, false);
         k.setGravity(Gravity.CENTER);
         TextView v = text(SwcWatch.ACTION_LABELS[idx], 17, set ? ON_ACCENT : TEXT, true);
         v.setGravity(Gravity.CENTER);
@@ -522,7 +564,7 @@ public class SettingsActivity extends Activity {
         LinearLayout row = null;
         int cols = narrow ? 2 : 4;
         for (int i = 0; i < feats.length; i++) {
-            if (i % cols == 0) { row = new LinearLayout(this); content.addView(row, lp(-1, -2, 0, dp(i == 0 ? 8 : 12))); }
+            if (i % cols == 0) { row = new LinearLayout(this); content.addView(row, lp(-1, -2, 0, dp(i == 0 ? 12 : OakUi.GAP))); }
             final String route = feats[i][2];
             tile(row, feats[i][0], feats[i][1], i % cols == 0, v -> openCar(route));
         }
@@ -539,16 +581,16 @@ public class SettingsActivity extends Activity {
 
         header("ธีม");
         LinearLayout seg = new LinearLayout(this);
-        seg.setBackground(round(SURFACE2, 16));
-        seg.setPadding(dp(5), dp(5), dp(5), dp(5));
-        content.addView(seg, lp(-1, dp(66), 0, dp(8)));
+        seg.setBackground(round(SURFACE, OakUi.R_PILL));
+        seg.setPadding(dp(6), dp(6), dp(6), dp(6));
+        content.addView(seg, lp(-1, dp(OakUi.BTN_H + 12), 0, dp(12)));
         String cur = sp.getString(K_THEME, "dark");
         String[][] opts = {{"auto", "ตามระบบรถ"}, {"dark", "มืด"}, {"light", "สว่าง"}};
         for (final String[] o : opts) {
             boolean sel = o[0].equals(cur);
             TextView b = text(o[1], 18, sel ? ON_ACCENT : TEXT, sel);
             b.setGravity(Gravity.CENTER);
-            b.setBackground(sel ? round(ACCENT, 12) : pressable(0x00000000, 12));
+            b.setBackground(sel ? round(ACCENT, 32) : pressable(0x00000000, 32));
             b.setClickable(true);
             b.setOnClickListener(v -> {
                 sp.edit().putString(K_THEME, o[0]).apply();
@@ -607,48 +649,44 @@ public class SettingsActivity extends Activity {
     // ================= คอมโพเนนต์ =================
 
     private TextView text(String s, float size, int color, boolean bold) {
-        TextView t = new TextView(this);
-        t.setText(s);
-        t.setTextSize(size);
-        t.setTextColor(color);
-        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setLineSpacing(0, 1.12f);
+        TextView t = OakUi.text(this, s, size, color, bold ? OakUi.medium() : OakUi.regular());
+        t.setIncludeFontPadding(true);   // ภาษาไทยมีสระบน/ล่าง — เผื่อพื้นที่ไม่ให้ตัด
         return t;
     }
 
     private void header(String s) {
-        TextView h = text(s, 16, TEXT2, true);
-        h.setPadding(dp(20), 0, dp(20), 0);
-        content.addView(h, lp(-1, -2, 0, dp(30)));
+        TextView h = text(s, 17, TEXT2, true);
+        h.setPadding(dp(28), 0, dp(28), 0);
+        content.addView(h, lp(-1, -2, 0, dp(OakUi.EDGE)));
     }
 
     private void footer(String s) {
-        TextView f = text(s, 15, TEXT3, false);
-        f.setPadding(dp(20), 0, dp(20), 0);
-        content.addView(f, lp(-1, -2, 0, dp(8)));
+        TextView f = text(s, 15, TEXT2, false);   // TEXT2 ไม่ใช่ TEXT3: ข้อความอ่านต้องคอนทราสต์ ≥ 4.5:1
+        f.setPadding(dp(28), 0, dp(28), 0);
+        content.addView(f, lp(-1, -2, 0, dp(12)));
     }
 
     private LinearLayout surface() {
         LinearLayout g = new LinearLayout(this);
         g.setOrientation(LinearLayout.VERTICAL);
-        g.setBackground(round(SURFACE, 18));
+        g.setBackground(round(SURFACE, OakUi.R_CARD));
         g.setClipToOutline(true);
         return g;
     }
 
-    /** กลุ่มแบบ inset (หัวข้อด้านบน + การ์ดมุมมน) */
+    /** กลุ่ม: หัวข้อด้านบน + การ์ดมุม 28 */
     private LinearLayout group(String title) {
         if (title != null) header(title);
         LinearLayout g = surface();
-        content.addView(g, lp(-1, -2, 0, dp(title == null ? 24 : 8)));
+        content.addView(g, lp(-1, -2, 0, dp(title == null ? OakUi.GAP + 8 : 12)));
         return g;
     }
 
     private View sep() {
         View v = new View(this);
         v.setBackgroundColor(SEP);
-        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-1, Math.max(1, dp(1) / 2 + 1));
-        l.leftMargin = dp(20);
+        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-1, Math.max(1, dp(1)));
+        l.leftMargin = dp(28);
         v.setLayoutParams(l);
         return v;
     }
@@ -657,12 +695,12 @@ public class SettingsActivity extends Activity {
         if (g.getChildCount() > 0) g.addView(sep());
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(dp(76));
-        row.setPadding(dp(20), dp(12), dp(20), dp(12));
+        row.setMinimumHeight(dp(OakUi.ROW_H));
+        row.setPadding(dp(28), dp(14), dp(24), dp(14));
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
         texts.addView(text(title, 20, TEXT, false));
-        if (sub != null && !sub.isEmpty()) texts.addView(text(sub, 15, TEXT2, false), lp(-1, -2, 0, dp(3)));
+        if (sub != null && !sub.isEmpty()) texts.addView(text(sub, 15, TEXT2, false), lp(-1, -2, 0, dp(4)));
         row.addView(texts, lp(0, -2, 1f, 0));
         g.addView(row);
         return row;
@@ -673,8 +711,8 @@ public class SettingsActivity extends Activity {
         final Switch sw = new Switch(this);
         sw.setChecked(sp.getBoolean(key, def));
         int[][] st = {{android.R.attr.state_checked}, {}};
-        sw.setThumbTintList(new ColorStateList(st, new int[]{0xFFFFFFFF, dark ? 0xFFE5E5EA : 0xFFFFFFFF}));
-        sw.setTrackTintList(new ColorStateList(st, new int[]{GREEN, dark ? 0xFF94A3B8 : 0xFF94A3B8}));   // ราง Material โปร่ง ~30% — ใช้สีสว่างให้เห็นตอนปิด
+        sw.setThumbTintList(new ColorStateList(st, new int[]{0xFFFFFFFF, dark ? 0xFFD1D1D6 : 0xFFFFFFFF}));
+        sw.setTrackTintList(new ColorStateList(st, new int[]{ACCENT, TRACK_OFF}));   // เปิด = ฟ้า Tesla · ปิด = เทาเข้ม (ราง Material โปร่ง ~30% จึงใช้สีทึบ)
         sw.setScaleX(1.35f); sw.setScaleY(1.35f);
         LinearLayout.LayoutParams l = lp(-2, -2, 0, 0);
         l.leftMargin = dp(24); l.rightMargin = dp(8);
@@ -704,8 +742,8 @@ public class SettingsActivity extends Activity {
             vl.leftMargin = dp(16);
             row.addView(text(value, 18, TEXT2, false), vl);
         }
-        View chev = icon("chevron-right", TEXT3, 26);
-        ((LinearLayout.LayoutParams) chev.getLayoutParams()).leftMargin = dp(14);
+        View chev = icon("chevron-right", TEXT2, 26);
+        ((LinearLayout.LayoutParams) chev.getLayoutParams()).leftMargin = dp(12);
         row.addView(chev);
         row.setClickable(true);
         row.setBackground(pressable(0x00000000, 0));
@@ -724,23 +762,23 @@ public class SettingsActivity extends Activity {
 
     private void rowAction(LinearLayout g, String title, int color, View.OnClickListener l) {
         if (g.getChildCount() > 0) g.addView(sep());
-        TextView t = text(title, 20, color, false);
+        TextView t = text(title, 20, color, true);
         t.setGravity(Gravity.CENTER_VERTICAL);
-        t.setMinHeight(dp(76));
-        t.setPadding(dp(20), 0, dp(20), 0);
+        t.setMinHeight(dp(OakUi.ROW_H));
+        t.setPadding(dp(28), 0, dp(28), 0);
         t.setClickable(true);
         t.setBackground(pressable(0x00000000, 0));
         t.setOnClickListener(l);
         g.addView(t, new LinearLayout.LayoutParams(-1, -2));
     }
 
-    /** ไอคอนขาวบนสี่เหลี่ยมมุมมนสีทึบ (แบบหน้า Settings) — ตกแต่งข้างข้อความ จึงไม่ต้องมีคำอธิบายสำหรับ screen reader */
-    private View iconTile(String icon, String color, int sizeDp) {
+    /** ไอคอนเส้นสีเดียวในวงกลมพื้นปุ่ม (แบบปุ่มด่วนของหน้าหลัก) — ตกแต่งข้างข้อความ จึงไม่ต้องมีคำอธิบายสำหรับ screen reader */
+    private View iconTile(String icon, String colorUnused, int sizeDp) {
         FrameLayout f = new FrameLayout(this);
-        f.setBackground(round(android.graphics.Color.parseColor(color), sizeDp * 0.27f));
+        f.setBackground(round(SURFACE2, sizeDp / 2f));
         View i = new View(this);
-        i.setBackground(new IconDrawable(icon, 0xFFFFFFFF));
-        int s = dp(sizeDp * 0.55f);
+        i.setBackground(new IconDrawable(icon, ACCENT_TEXT));
+        int s = dp(sizeDp * 0.5f);
         f.addView(i, new FrameLayout.LayoutParams(s, s, Gravity.CENTER));
         f.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         return f;
@@ -756,12 +794,13 @@ public class SettingsActivity extends Activity {
 
     private TextView statTile(LinearLayout parent, String label, boolean first) {
         LinearLayout t = surface();
-        t.setPadding(dp(22), dp(20), dp(22), dp(20));
-        t.addView(text(label, 16, TEXT2, false));
-        TextView v = text("–", 40, TEXT, true);
-        t.addView(v, lp(-1, -2, 0, dp(4)));
+        t.setPadding(dp(28), dp(24), dp(28), dp(24));
+        t.addView(text(label, 17, TEXT2, false));
+        TextView v = OakUi.text(this, "–", 52, TEXT, OakUi.light());   // ตัวเลขใหญ่น้ำหนักบาง
+        v.setSingleLine(true);
+        t.addView(v, lp(-1, -2, 0, dp(12)));
         LinearLayout.LayoutParams l = lp(0, -2, 1f, 0);
-        if (!first) l.leftMargin = dp(14);
+        if (!first) l.leftMargin = dp(OakUi.GAP);
         parent.addView(t, l);
         return v;
     }
@@ -769,17 +808,17 @@ public class SettingsActivity extends Activity {
     private void bigAction(LinearLayout parent, String glyph, String label, String color, boolean first, View.OnClickListener l) {
         LinearLayout b = new LinearLayout(this);
         b.setGravity(Gravity.CENTER_VERTICAL);
-        b.setPadding(dp(20), 0, dp(20), 0);
-        b.setBackground(pressable(SURFACE, 18));
-        b.addView(iconTile(glyph, color, 48), lp(dp(48), dp(48), 0, 0));
-        TextView t = text(label, 20, TEXT, true);
+        b.setPadding(dp(24), 0, dp(24), 0);
+        b.setBackground(pressable(SURFACE, OakUi.R_CARD));
+        b.addView(iconTile(glyph, color, 56), lp(dp(56), dp(56), 0, 0));
+        TextView t = text(label, 21, TEXT, true);
         LinearLayout.LayoutParams tl = lp(0, -2, 1f, 0);
-        tl.leftMargin = dp(16);
+        tl.leftMargin = dp(20);
         b.addView(t, tl);
         b.setClickable(true);
         b.setOnClickListener(l);
-        LinearLayout.LayoutParams bl = lp(0, dp(96), 1f, 0);
-        if (parent.getChildCount() > 0) bl.leftMargin = dp(14);
+        LinearLayout.LayoutParams bl = lp(0, dp(112), 1f, 0);
+        if (parent.getChildCount() > 0) bl.leftMargin = dp(OakUi.GAP);
         parent.addView(b, bl);
     }
 
@@ -787,31 +826,25 @@ public class SettingsActivity extends Activity {
         LinearLayout t = new LinearLayout(this);
         t.setOrientation(LinearLayout.VERTICAL);
         t.setGravity(Gravity.CENTER);
-        t.setBackground(pressable(SURFACE, 18));
-        t.addView(icon(glyph, ACCENT_TEXT, 34));
-        TextView n = text(label, 17, TEXT, false);
+        t.setBackground(pressable(SURFACE, OakUi.R_CARD));
+        t.addView(icon(glyph, ACCENT_TEXT, 32));
+        TextView n = text(label, 18, TEXT, false);
         n.setGravity(Gravity.CENTER);
-        t.addView(n, lp(-2, -2, 0, dp(6)));
+        t.addView(n, lp(-2, -2, 0, dp(12)));
         t.setClickable(true);
         t.setOnClickListener(l);
-        LinearLayout.LayoutParams p = lp(0, dp(124), 1f, 0);
-        if (!first) p.leftMargin = dp(14);
+        LinearLayout.LayoutParams p = lp(0, dp(136), 1f, 0);
+        if (!first) p.leftMargin = dp(OakUi.GAP);
         row.addView(t, p);
     }
 
-    // ---------- ตัวช่วยสไตล์ ----------
+    // ---------- ตัวช่วยสไตล์ (ค่ากลางจาก OakUi) ----------
 
-    private GradientDrawable round(int color, float rDp) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(color);
-        g.setCornerRadius(dp(rDp));
-        return g;
-    }
+    private GradientDrawable round(int color, float rDp) { return OakUi.round(this, color, rDp); }
 
-    /** พื้นหลังที่มีเอฟเฟกต์ตอนกด (ripple) */
+    /** พื้นหลังที่มี pressed state (จางออก 120ms) */
     private android.graphics.drawable.Drawable pressable(int color, float rDp) {
-        GradientDrawable mask = round(0xFFFFFFFF, rDp);
-        return new RippleDrawable(ColorStateList.valueOf(PRESSED), round(color, rDp), mask);
+        return OakUi.pressBg(this, color, PRESSED, rDp);
     }
 
     private LinearLayout.LayoutParams lp(int w, int h, float weight, int top) {

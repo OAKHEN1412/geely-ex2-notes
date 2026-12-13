@@ -1,9 +1,7 @@
 package com.oakhen.ex2dev;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.DialogInterface;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
@@ -26,9 +24,10 @@ import java.util.Locale;
 /**
  * หน้า "บันทึกการเดินทาง": สรุปเดือนนี้ + รายการทริป/การชาร์จ (ใหม่ → เก่า)
  * ค่าใช้จ่าย = kWh ที่ใช้ (แบตที่ลด × ความจุ) × ราคาต่อหน่วย · แตะทริป = ใส่ค่าใช้จ่ายจริงเอง
+ * หน้าตาตาม OakUi (ดีไซน์หน้าหลัก Tesla): พื้นดำ การ์ดมุม 28 ตัวเลขสรุปใหญ่น้ำหนักบาง
  */
 public class TripActivity extends Activity {
-    private static final int BG = 0xFF1B1C1E, CARD = 0xFF2A2B2E, CLAY = 0xFFD97757, CREAM = 0xFFF2EFE9, MUTED = 0xFF9AA0A6;
+    private static final int BG = OakUi.BG, CARD = OakUi.SURFACE, CLAY = OakUi.ACC_TXT, CREAM = OakUi.TXT, MUTED = OakUi.TXT2;
     private LinearLayout list;
     private TextView live, summary, settings;
     private final Handler ui = new Handler();
@@ -39,34 +38,43 @@ public class TripActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        OakUi.SafeFrame frame = new OakUi.SafeFrame(this);   // เนื้อหาจบที่ y=968 (แถบระบบรถ)
+        frame.setBackgroundColor(BG);
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(BG);
+        scroll.setVerticalScrollBarEnabled(false);
+        frame.addView(scroll, new android.widget.FrameLayout.LayoutParams(-1, -1));
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(20), dp(20), dp(20), dp(24));
+        root.setPadding(dp(OakUi.EDGE), dp(24), dp(56), dp(OakUi.EDGE));   // ขวา 56 เว้นกล่อง ☰
         scroll.addView(root);
 
-        TextView title = new TextView(this);
-        title.setText("บันทึกการเดินทาง");
-        title.setTextColor(CLAY); title.setTextSize(24); title.setTypeface(Typeface.DEFAULT_BOLD);
+        TextView title = OakUi.text(this, "บันทึกการเดินทาง", 38, CREAM, OakUi.medium());
+        title.setIncludeFontPadding(true);
         root.addView(title);
-        live = text("", 14, MUTED);
-        root.addView(live, top(4));
+        live = text("", 16, MUTED);
+        root.addView(live, top(6));
 
-        summary = text("", 17, CREAM);
+        summary = OakUi.text(this, "", 30, CREAM, OakUi.light());   // ตัวเลขสรุปใหญ่น้ำหนักบาง
+        summary.setIncludeFontPadding(true);
+        summary.setLineSpacing(0, 1.25f);
         summary.setBackground(bg(CARD));
-        summary.setPadding(dp(16), dp(14), dp(16), dp(14));
-        root.addView(summary, top(14));
+        summary.setPadding(dp(28), dp(24), dp(28), dp(24));
+        root.addView(summary, top(OakUi.GAP + 4));
 
-        settings = text("", 14, CLAY);
-        settings.setPadding(0, dp(10), 0, dp(4));
+        settings = OakUi.text(this, "", 18, CLAY, OakUi.medium());
+        settings.setIncludeFontPadding(true);
+        settings.setGravity(Gravity.CENTER_VERTICAL);
+        settings.setMinHeight(dp(OakUi.BTN_H));
+        settings.setPadding(dp(28), 0, dp(28), 0);
+        settings.setBackground(OakUi.pressBg(this, 0, OakUi.FILL, OakUi.R_PILL));
         settings.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { editSettings(); } });
-        root.addView(settings, top(4));
+        root.addView(settings, top(8));
 
         list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         root.addView(list, top(8));
-        setContentView(scroll);
+        setContentView(frame);
     }
 
     @Override protected void onResume() { super.onResume(); render(); ui.post(liveTick); }
@@ -100,26 +108,31 @@ public class TripActivity extends Activity {
             if (++shown > 200) break;
             if (o instanceof TripState.Charge) {
                 TripState.Charge ch = (TripState.Charge) o;
-                TextView t = text(String.format(Locale.US, "⚡ ชาร์จ  %.0f%% → %.0f%%  (+%.1f kWh)  ก่อน %s",
-                        ch.from, ch.to, (ch.to - ch.from) / 100 * cap, day.format(new Date(ch.at))), 14, MUTED);
-                t.setPadding(dp(8), dp(8), dp(8), dp(4));
+                TextView t = text(String.format(Locale.US, "ชาร์จ  %.0f%% → %.0f%%  (+%.1f kWh)  ก่อน %s",
+                        ch.from, ch.to, (ch.to - ch.from) / 100 * cap, day.format(new Date(ch.at))), 16, MUTED);
+                OakUi.Ic bolt = new OakUi.Ic(OakUi.Ic.BOLT, OakUi.OK);   // ไอคอนเส้นแทน emoji ⚡
+                bolt.setBounds(0, 0, dp(20), dp(20));
+                t.setCompoundDrawablesRelative(bolt, null, null, null);
+                t.setCompoundDrawablePadding(dp(10));
+                t.setGravity(Gravity.CENTER_VERTICAL);
+                t.setPadding(dp(28), dp(14), dp(28), dp(6));
                 list.addView(t);
                 continue;
             }
             final TripState.Trip t = (TripState.Trip) o;
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
-            card.setBackground(bg(CARD));
-            card.setPadding(dp(14), dp(12), dp(14), dp(12));
+            card.setBackground(OakUi.pressBg(this, CARD, OakUi.PRESS, OakUi.R_CARD));
+            card.setPadding(dp(28), dp(20), dp(28), dp(20));
             long mins = Math.max(1, (t.end - t.start) / 60000);
-            card.addView(text(day.format(new Date(t.start)) + " – " + hm.format(new Date(t.end)) + "  (" + mins + " นาที)", 15, CREAM));
+            card.addView(text(day.format(new Date(t.start)) + " – " + hm.format(new Date(t.end)) + "  (" + mins + " นาที)", 19, CREAM));
             double k = TripState.kwh(t, cap), cost = TripState.cost(t, cap, price);
             String soc = t.socStart >= 0 && t.socEnd >= 0 ? String.format(Locale.US, "แบต %.0f%% → %.0f%%", t.socStart, t.socEnd) : "แบต ?";
             card.addView(text(String.format(Locale.US, "%.1f km · %s · %.1f kWh · เฉลี่ย %.0f km/h · สูงสุด %.0f",
-                    t.km, soc, k, t.avgKmh(), t.maxKmh), 14, MUTED), top(2));
-            card.addView(text(String.format(Locale.US, "฿%.0f%s", cost, t.cost >= 0 ? "  (ใส่เอง)" : "  (คำนวณ · แตะเพื่อใส่ค่าจริง)"), 15, CLAY), top(2));
+                    t.km, soc, k, t.avgKmh(), t.maxKmh), 16, MUTED), top(6));
+            card.addView(text(String.format(Locale.US, "฿%.0f%s", cost, t.cost >= 0 ? "  (ใส่เอง)" : "  (คำนวณ · แตะเพื่อใส่ค่าจริง)"), 17, CLAY), top(6));
             card.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { editCost(t); } });
-            list.addView(card, top(8));
+            list.addView(card, top(12));
         }
     }
 
@@ -128,7 +141,7 @@ public class TripActivity extends Activity {
         in.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         in.setHint("บาท");
         if (t.cost >= 0) in.setText(String.valueOf(t.cost));
-        new AlertDialog.Builder(this)
+        OakUi.dialog(this)
                 .setTitle("ค่าใช้จ่ายจริงของทริปนี้")
                 .setView(in)
                 .setPositiveButton("บันทึก", new DialogInterface.OnClickListener() {
@@ -156,7 +169,7 @@ public class TripActivity extends Activity {
         TextView l1 = new TextView(this); l1.setText("ค่าไฟ บาท/kWh (บ้าน ~4–5 · ตู้ชาร์จเร็ว ~7–9)");
         TextView l2 = new TextView(this); l2.setText("ความจุแบต kWh");
         box.addView(l1); box.addView(price); box.addView(l2); box.addView(cap);
-        new AlertDialog.Builder(this)
+        OakUi.dialog(this)
                 .setTitle("ตั้งค่าการคำนวณ")
                 .setView(box)
                 .setPositiveButton("บันทึก", new DialogInterface.OnClickListener() {
@@ -174,16 +187,13 @@ public class TripActivity extends Activity {
     }
 
     private TextView text(String s, int sp, int color) {
-        TextView t = new TextView(this);
-        t.setText(s); t.setTextSize(sp); t.setTextColor(color);
+        TextView t = OakUi.text(this, s, sp, color, OakUi.regular());
+        t.setIncludeFontPadding(true);
         return t;
     }
 
     private GradientDrawable bg(int color) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(color);
-        g.setCornerRadius(dp(12));
-        return g;
+        return OakUi.round(this, color, OakUi.R_CARD);
     }
 
     private LinearLayout.LayoutParams top(int m) {

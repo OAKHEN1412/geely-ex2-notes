@@ -40,6 +40,19 @@ final class Vhal {
     static final int WASH_OFF = 0x2f010200, WASH_MOVING = 0x2f010201, WASH_WASHING = 0x2f010202;
     static final int[] WASH_AREAS = {0, 1, 0x1000000};
 
+    // ---- สถานะรถบนภาพ (VehicleStatus) — หลักฐาน: _research-clone/dumps/dumpsys_car_service.txt (รายการ property จากรถจริง) ----
+    // แรงดันยาง: บรรทัด 3073 TIRE_PRESSURE 0x17600309 float, access 0x1, ช่วง 100–300 (= kPa), area 1/2/4/8 = FL/FR/RL/RR (AOSP VehicleAreaWheel) · ยังไม่ยืนยันว่ารถคืนค่าจริงตอนอ่าน
+    static final int TIRE_PRESSURE = 0x17600309;
+    static final int[] TIRE_AREAS = {1, 2, 4, 8};
+    // ประตู: บรรทัด 3262 DOOR_POS 0x264020a9 int 0..1 area 1/4/0x10/0x40/0x20000000 = FL/FR/RL/RR/ท้าย (AOSP VehicleAreaDoor; ตรงกับ Notify.DOOR_AREAS) · 1 = เปิด (สมมติ — ยังไม่ยืนยันบนรถ)
+    static final int DOOR_POS = 0x264020a9;
+    static final int[] DOOR_POS_AREAS = {1, 4, 0x10, 0x40, 0x20000000};
+    // หน้าต่าง: บรรทัด 2967 WINDOW_POS 0x234020ab int 0..100 area 0x10/0x40/0x100/0x400 = FL/FR/RL/RR (AOSP VehicleAreaWindow) + 0x10000/0x20000 (ซันรูฟ — ไม่ใช้) · 0 = ปิด 100 = เปิดสุด (สมมติตาม AOSP)
+    static final int WINDOW_POS = 0x234020ab;
+    static final int[] WINDOW_AREAS = {0x10, 0x40, 0x100, 0x400};
+    // ฝากระโปรงหน้า: DOOR_POS ไม่มี area ฝากระโปรง (0x10000000) ในรายการรถ · มีแต่ BCM_HOOD_STATUS 0x2140801e (dump บรรทัด 2469) ซึ่ง "ไม่ทราบความหมายค่า" → ไม่อ่านจนกว่าจะยืนยันบนรถ
+    static final int HOOD_STATUS = 0x2140801e;
+
     private static Object sCar, sCpm;
     private static volatile boolean sNoCar;   // ไม่มี android.car (เครื่องจำลอง) → ไม่ต้องลองซ้ำ
     private static volatile boolean sProbed;
@@ -122,6 +135,15 @@ final class Vhal {
         }
     }
 
+    // แคช Method ของ CarPropertyManager — เดิม getMethod() ใหม่ทุกครั้งที่อ่าน/สั่ง property (JIT ปิด = reflection รันแบบ interpret ช้า, TripLog/LiveTap/WebDash เรียกถี่)
+    private static final java.util.concurrent.ConcurrentHashMap<String, Method> sMeth = new java.util.concurrent.ConcurrentHashMap<String, Method>();
+
+    private static Method cpmMethod(Object cpm, String name, Class<?>... types) throws NoSuchMethodException {
+        Method x = sMeth.get(name);
+        if (x == null || !x.getDeclaringClass().isInstance(cpm)) { x = cpm.getClass().getMethod(name, types); sMeth.put(name, x); }   // คนละคลาส (SimCar/รถจริง) → หาใหม่แล้วทับ ไม่มี race กับ clear
+        return x;
+    }
+
     private static java.util.Set<Integer> sProps;
 
     /** รถประกาศ property นี้ไว้จริงไหม (getPropertyList) — ใช้กันปุ่มสั่งของที่รถไม่มี */
@@ -146,7 +168,7 @@ final class Vhal {
         Object m = cpm(c);
         if (m == null) return null;
         for (int a : areas) {
-            try { return (Integer) m.getClass().getMethod("getIntProperty", int.class, int.class).invoke(m, prop, a); }
+            try { return (Integer) cpmMethod(m, "getIntProperty", int.class, int.class).invoke(m, prop, a); }
             catch (Throwable ignored) {}
         }
         return null;
@@ -157,7 +179,7 @@ final class Vhal {
         Object m = cpm(c);
         if (m == null) return null;
         for (int a : areas) {
-            try { return (Float) m.getClass().getMethod("getFloatProperty", int.class, int.class).invoke(m, prop, a); }
+            try { return (Float) cpmMethod(m, "getFloatProperty", int.class, int.class).invoke(m, prop, a); }
             catch (Throwable ignored) {}
         }
         return null;
@@ -168,7 +190,7 @@ final class Vhal {
         Object m = cpm(c);
         if (m == null) return null;
         for (int a : areas) {
-            try { return (Boolean) m.getClass().getMethod("getBooleanProperty", int.class, int.class).invoke(m, prop, a); }
+            try { return (Boolean) cpmMethod(m, "getBooleanProperty", int.class, int.class).invoke(m, prop, a); }
             catch (Throwable ignored) {}
         }
         return null;
@@ -181,7 +203,7 @@ final class Vhal {
         if (m == null) return false;
         for (int a : areas) {
             try {
-                m.getClass().getMethod("setIntProperty", int.class, int.class, int.class).invoke(m, prop, a, value);
+                cpmMethod(m, "setIntProperty", int.class, int.class, int.class).invoke(m, prop, a, value);
                 Log.i(TAG, String.format("set 0x%08x area 0x%x = 0x%x", prop, a, value));
                 return true;
             } catch (Throwable ignored) {}
@@ -197,7 +219,7 @@ final class Vhal {
         boolean any = false;
         for (int a : areas) {   // อุณหภูมิ: ตั้งทุก area (คนขับ+ผู้โดยสาร) ไม่ใช่แค่ area แรก
             try {
-                m.getClass().getMethod("setFloatProperty", int.class, int.class, float.class).invoke(m, prop, a, value);
+                cpmMethod(m, "setFloatProperty", int.class, int.class, float.class).invoke(m, prop, a, value);
                 any = true;
             } catch (Throwable ignored) {}
         }
@@ -222,7 +244,7 @@ final class Vhal {
         if (m == null) return false;
         for (int a : areas) {
             try {
-                m.getClass().getMethod("setBooleanProperty", int.class, int.class, boolean.class).invoke(m, prop, a, value);
+                cpmMethod(m, "setBooleanProperty", int.class, int.class, boolean.class).invoke(m, prop, a, value);
                 Log.i(TAG, String.format("setBool 0x%08x area 0x%x = %s", prop, a, value));
                 return true;
             } catch (Throwable ignored) {}

@@ -34,7 +34,7 @@ final class TailscaleCar {
     static String lastLoginUrl() { return sLastUrl; }
 
     private static synchronized Handler h() {
-        if (sH == null) { HandlerThread t = new HandlerThread("ex2-tailscale"); t.start(); sH = new Handler(t.getLooper()); }
+        if (sH == null) { HandlerThread t = new HandlerThread("ex2-tailscale", android.os.Process.THREAD_PRIORITY_BACKGROUND); t.start(); sH = new Handler(t.getLooper()); }
         return sH;
     }
 

@@ -75,6 +75,7 @@ final class ChargerDb {
             sRefreshing = true;
         }
         new Thread(() -> {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);   // ดาวน์โหลด+parse JSON ทั้งประเทศ (หนัก, interpret) → ไม่แย่ง CPU จาก UI
             try {
                 String q = "[out:json][timeout:180];area[\"ISO3166-1\"=\"TH\"][admin_level=2]->.a;nwr(area.a)[amenity=charging_station][motorcar!=no];out center tags;";
                 JSONArray els = null;

@@ -19,7 +19,7 @@ import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
-import android.widget.TextView;
+import android.widget.LinearLayout;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -27,16 +27,16 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * ปุ่ม ◀ ย้อนกลับ บนแถบบนของแต่ละหน้าต่างแบ่งจอ + ผู้ดูแลสถานะแบ่งจอขณะใช้งาน
+ * ปุ่ม ◀ ย้อนกลับ + ✕ ปิด บนแถบบนของแต่ละหน้าต่างแบ่งจอ + ผู้ดูแลสถานะแบ่งจอขณะใช้งาน
  *  - กด ◀: setFocusedTask(task) → ส่ง KEYCODE_BACK (InputManager.injectInputEvent, uid system มี INJECT_EVENTS)
- *  - รอบตรวจทุก 1 วิ (อ่านลำดับหน้าต่างจริงจาก getAllStackInfos + เกียร์) ตัดสินจากของจริง ไม่ใช่ตัวจับเวลา:
+ *  - กด ✕: ปิดแอพในช่องนั้น (removeTask) · แบ่งจอ 2 ช่องธรรมดา → อีกแอพเต็มจอแบบแอพเดี่ยว (SplitScreen.finishSplit)
+ *  - รอบตรวจทุก 0.3 วิ (อ่านลำดับหน้าต่างจริงจาก getAllStackInfos + เกียร์) ตัดสินจากของจริง ไม่ใช่ตัวจับเวลา:
  *      · ถูกบัง (เกียร์ R/กล้องถอย, สายเข้า, แอพเต็มจออื่น) → ซ่อนปุ่ม/ตัวเลือกแอพ/เส้นแบ่ง แต่ไม่จบแบ่งจอ (ถอยเสร็จกลับมาครบ)
  *      · หน้าหลักขึ้นบนสุด → จบแบ่งจอ คืนหน้าต่างเป็นเต็มจอ (ไม่งั้นเปิดแอพจากหน้าหลักแล้วได้ครึ่งจอ)
- *      · แอพในชุดถูกเรียกขึ้นมาเดี่ยว ๆ ทั้งที่พื้นดำถูกบัง → ดึงพื้นดำ+ทุกหน้าต่างกลับขึ้นมา (ไม่โผล่ครึ่งจอทับแอพอื่น)
- *      · task หาย: ถ้ามี task ใหม่กว่าของแอพเดียวกัน (แอพเปิดตัวเองใน task ใหม่) → ตามไปจับเข้าช่องเดิม
- *        ไม่มี → ช่องนั้นแสดงตารางแอพ (SlotPicker) · ปิดหมดทุกช่อง = จบแบ่งจอ
- *      · หน้าต่างไปอยู่ใต้พื้นดำ → ดึงขึ้นมา (Android 9 "แตะเพื่อโฟกัส" ดูจากพิกัด: แตะตัวเลือกแอพ/✕/ร่อง
- *        ที่ทับพื้นดำ = ระบบดึงพื้นดำขึ้นบังทุกหน้าต่าง — ยืนยันบนเครื่องจำลอง) · ยกเว้นหลังกด ◀ แล้วแอพย่อตัวเอง = ถือว่าปิด
+ *      · task หาย: แบ่งจอ 2 ช่องธรรมดา → จบแบ่งจอ อีกแอพเต็มจอ · ชุดอื่น (3 ช่อง/CarPlay): ถ้ามี task ใหม่กว่าของแอพเดียวกัน
+ *        (แอพเปิดตัวเองใน task ใหม่) → ตามไปจับเข้าช่องเดิม ไม่มี → ช่องนั้นแสดงตารางแอพ (SlotPicker) · ปิดหมดทุกช่อง = จบแบ่งจอ
+ *      · (เฉพาะชุด CarPlay ที่ยังใช้พื้นดำ) แอพในชุดถูกเรียกขึ้นมาเดี่ยว ๆ ทั้งที่พื้นดำถูกบัง → ดึงพื้นดำ+ทุกหน้าต่างกลับขึ้นมา ·
+ *        หน้าต่างไปอยู่ใต้พื้นดำ → ดึงขึ้นมา (Android 9 "แตะเพื่อโฟกัส" ดูจากพิกัด)
  *  - จอดับ/รถหลับ (ไม่ interactive) → ไม่ตัดสินอะไร (ตื่นมาแบ่งจอยังอยู่)
  */
 final class SplitBackButtons {
@@ -46,10 +46,10 @@ final class SplitBackButtons {
     private static Runnable sTick;
 
     private static final class Btn {
-        int slot; final String pkg; int task; final TextView view; final WindowManager.LayoutParams lp; boolean shown;
+        int slot; final String pkg; int task; final View view; final WindowManager.LayoutParams lp; boolean shown;
         long backAt;   // เวลากด ◀ ล่าสุด — ช่วง 1.5 วิหลังกด ถ้าแอพย่อตัวเองไปข้างหลัง = ผู้ใช้ออกจากแอพ ไม่ต้องดึงกลับ
         Rect lastRect;   // กรอบล่าสุดที่เห็น (ลากเส้นแบ่งแล้วกรอบเปลี่ยน) — ใช้วางตัวเลือกแอพเมื่อ task หาย
-        Btn(int slot, String pkg, int task, TextView v, WindowManager.LayoutParams lp, Rect r) {
+        Btn(int slot, String pkg, int task, View v, WindowManager.LayoutParams lp, Rect r) {
             this.slot = slot; this.pkg = pkg; this.task = task; this.view = v; this.lp = lp; this.lastRect = r;
         }
     }
@@ -59,8 +59,27 @@ final class SplitBackButtons {
     private static Rect[] sSlotRects;
     private static final SparseArray<Rect> sPickerRects = new SparseArray<Rect>();
     private static boolean sCovered;
+    /** ชุดนี้ใช้พื้นดำ (SplitBackdropActivity) = ชุด CarPlay เท่านั้น · ชุดธรรมดาไม่มี (พื้นดำทับแอพ = แอพโดน onStop) */
+    private static boolean sBackdrop;
 
     private SplitBackButtons() {}
+
+    /** มีแบ่งจออยู่ (มีหน้าต่างที่เฝ้าอยู่) */
+    static boolean active() { return !sBtns.isEmpty(); }
+
+    /** แบ่งจอถูกซ่อน/ทับอยู่ (เกียร์ R, แอพอื่นทับ) */
+    static boolean covered() { return sCovered; }
+
+    /** ชุดแบ่งจอครบที่กำลังเฝ้า (ไว้ให้ SplitResume จำ) — อ่านจากเธรดไหนก็ได้ (สำเนา) · null = ไม่มี/มีช่องว่าง */
+    private static List<ComponentName> completeSet() {
+        List<ComponentName> a = sApps;
+        if (a == null) return null;
+        List<ComponentName> c = new ArrayList<ComponentName>(a);
+        return SplitResume.complete(c) ? c : null;
+    }
+
+    /** เวลาที่เริ่มถูกแอพอื่นทับ (0 = ไม่ถูกทับ) — กันกะพริบตอนเปลี่ยนหน้า */
+    private static long sOverSince;
 
     private static Handler main() {
         if (sMain == null) sMain = new Handler(Looper.getMainLooper());
@@ -83,6 +102,7 @@ final class SplitBackButtons {
                 if (gen != SplitScreen.sGen) return;
                 clearNow(app);
                 sApps = new ArrayList<ComponentName>(apps);
+                sBackdrop = SplitScreen.isCarPlayLayout(apps);
                 sSlotRects = rects;
                 SlotPicker.preload(app, null);
                 // เส้นแบ่ง (ลาก=ปรับขนาด, แตะ ⇄=สลับ) — เฉพาะเมื่อเจอ task ครบทุกช่อง
@@ -98,19 +118,24 @@ final class SplitBackButtons {
                 for (int[] it : tasks) {
                     final String pkg = apps.get(it[0]).getPackageName();
                     final Btn[] self = new Btn[1];
-                    TextView v = new TextView(app);
-                    v.setText("◀");
-                    v.setTextColor(0xFFF2EFE9);
-                    v.setTextSize(18);
-                    v.setGravity(Gravity.CENTER);
+                    LinearLayout v = new LinearLayout(app);   // [◀][✕] — แคปซูลพื้นปุ่ม OakUi ไอคอนเส้นวาดเอง (ขนาดหน้าต่างเท่าเดิม 140x36)
+                    v.setOrientation(LinearLayout.HORIZONTAL);
                     GradientDrawable bg = new GradientDrawable();
-                    bg.setColor(0xCC1B1C1E);
-                    bg.setCornerRadius(dp(app, 16));
+                    bg.setColor(0xE61C1D21);   // OakUi.FILL 90%
+                    bg.setCornerRadius(dp(app, 18));
+                    bg.setStroke(Math.max(1, dp(app, 1)), 0x33FFFFFF);
                     v.setBackground(bg);
-                    v.setOnClickListener(new View.OnClickListener() {
+                    View back = barBtn(app, OakUi.Ic.BACK, OakUi.TXT, "ย้อนกลับ");
+                    back.setOnClickListener(new View.OnClickListener() {
                         public void onClick(View x) { self[0].backAt = System.currentTimeMillis(); back(app, self[0].task); }   // task อาจเปลี่ยน (แอพเปิดตัวเองใน task ใหม่)
                     });
-                    WindowManager.LayoutParams lp = new WindowManager.LayoutParams(dp(app, 72), dp(app, 34),
+                    View close = barBtn(app, OakUi.Ic.CLOSE, OakUi.BAD_TXT, "ปิดแอปนี้");
+                    close.setOnClickListener(new View.OnClickListener() {
+                        public void onClick(View x) { closePane(app, self[0].task); }
+                    });
+                    v.addView(back, new LinearLayout.LayoutParams(dp(app, 70), dp(app, 36)));
+                    v.addView(close, new LinearLayout.LayoutParams(dp(app, 70), dp(app, 36)));
+                    WindowManager.LayoutParams lp = new WindowManager.LayoutParams(dp(app, 140), dp(app, 36),
                             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                             PixelFormat.TRANSLUCENT);
@@ -119,6 +144,7 @@ final class SplitBackButtons {
                     sBtns.add(self[0]);
                 }
                 if (tasks.isEmpty()) {   // เปิดไม่ขึ้นเลยสักแอพ → ไม่ค้างพื้นดำ
+                    SplitResume.cancel(app);
                     SplitScreen.worker().post(new Runnable() { public void run() { SplitScreen.endSession(app); } });
                     return;
                 }
@@ -135,6 +161,20 @@ final class SplitBackButtons {
         });
     }
 
+    /** ปุ่มครึ่งแคปซูล: ไอคอนเส้น 22dp · กดแล้วพื้นสว่างขึ้น (จาง 120ms) */
+    private static View barBtn(Context app, int kind, int color, String label) {
+        android.widget.FrameLayout v = OakUi.iconBtn(app, kind, color, 22, 0, label, null);
+        v.setBackground(OakUi.pressBg(app, 0, OakUi.PRESS, 18));
+        return v;
+    }
+
+    /** ✕ ของช่องแอพ · แบ่งจอ 2 ช่องธรรมดา = ปิดแอพนั้นแล้วอีกแอพเต็มจอ · ชุดอื่น = ปิดแอพ ช่องนั้นขึ้นตัวเลือกแอพ (รอบตรวจจัดการ) */
+    private static void closePane(final Context app, final int task) {
+        if (SplitScreen.sFinishing) return;
+        if (sApps != null && SplitScreen.isSimplePair(sApps)) { SplitScreen.finishSplit(app, task, true); return; }
+        SplitScreen.worker().post(new Runnable() { public void run() { SplitScreen.removeTask(task); } });
+    }
+
     /** ลบปุ่มทั้งหมด (คืนเต็มจอ / แบ่งจอชุดใหม่) */
     static void clear(final Context ctx) {
         main().post(new Runnable() { public void run() { clearNow(ctx.getApplicationContext()); } });
@@ -147,11 +187,14 @@ final class SplitBackButtons {
         }
         sBtns.clear();
         sApps = null;
+        sCovered = false;
+        sOverSince = 0;
         SlotPicker.clearAll(app);
         CarPlayDivider.clear(app);
         sPickerRects.clear();
         if (sTick != null) main().removeCallbacks(sTick);
         sTick = null;
+        stopGearWatch();
     }
 
     /** ช่องว่าง → ตารางแอพในกรอบช่อง · แตะแอพ = เปิดเข้าช่องนั้นแล้วจัดปุ่ม/เส้นแบ่งใหม่ทั้งชุด */
@@ -162,8 +205,12 @@ final class SplitBackButtons {
         sPickerRects.put(slot, new Rect(r));
         SlotPicker.show(app, slot, r, used, new SlotPicker.OnPick() {
             public void pick(int s, ComponentName cn) { replace(app, s, cn); }
-        });
-        if (sCovered) SlotPicker.setVisible(false);
+            public void close(int s) {
+                if (sApps != null && SplitScreen.isSimplePair(sApps) && !sBtns.isEmpty()) SplitScreen.finishSplit(app, -1, true);   // ปิดตัวเลือก = อีกแอพเต็มจอ
+                else SlotPicker.remove(app, s);
+            }
+        }, SplitScreen.sBusy);   // เลื่อนเข้าเฉพาะตอนเริ่มแบ่งจอ
+        if (sCovered || sGearBad) SlotPicker.setVisible(false);
     }
 
     /** แตะพื้นดำ (ช่องว่างที่กด ✕ ปิดตัวเลือกไป / ร่องระหว่างหน้าต่าง) · false = ไม่มีแบ่งจอแล้ว ให้กลับหน้าหลัก */
@@ -214,7 +261,7 @@ final class SplitBackButtons {
 
     /** เรียกบน main thread (จากตัวเลือกแอพ) */
     private static void replace(final Context app, final int slot, final ComponentName cn) {
-        if (sApps == null || slot >= sApps.size()) return;
+        if (sApps == null || slot >= sApps.size()) { SlotPicker.rearm(); return; }
         final int gen = SplitScreen.sGen;
         // กรอบทุกช่อง ณ ตอนนี้: ช่องที่มีแอพ = กรอบล่าสุดของหน้าต่าง, ช่องว่าง = กรอบที่ตัวเลือกแอพใช้
         final Rect[] rects = new Rect[sApps.size()];
@@ -224,7 +271,7 @@ final class SplitBackButtons {
             else if (sSlotRects != null && i < sSlotRects.length) rects[i] = new Rect(sSlotRects[i]);
         }
         for (Btn b : sBtns) if (b.lastRect != null && b.slot < rects.length) rects[b.slot] = new Rect(b.lastRect);
-        if (rects[slot] == null) return;
+        if (rects[slot] == null) { SlotPicker.rearm(); return; }
         ComponentName old = sApps.get(slot);
         sPickerRects.remove(slot);
         sApps.set(slot, cn);
@@ -243,70 +290,143 @@ final class SplitBackButtons {
             SplitScreen.launchSet(app, keep);
             return;
         }
-        Prefs.of(app).edit().putString(SplitScreen.K_LAST, SplitScreen.flatten(apps)).apply();   // "ชุดล่าสุด" = ชุดที่แก้แล้ว
+        if (apps.indexOf(null) < 0) Prefs.of(app).edit().putString(SplitScreen.K_LAST, SplitScreen.flatten(apps)).apply();   // "ชุดล่าสุด" = ชุดที่แก้แล้ว (ครบทุกช่อง)
+        SplitScreen.sSession.add(cn.getPackageName());   // ให้รอบตรวจนับแอพที่กำลังเปิดว่าเป็นของชุด (ไม่ซ่อนตัวเลือกแอพ)
+        final boolean oldBackdrop = sBackdrop;
         final Handler h = SplitScreen.worker();
         h.post(new Runnable() {
             public void run() {
                 if (gen != SplitScreen.sGen) return;
                 SplitScreen.animOff(app);
-                if (!SplitScreen.place(app, cn, rects[slot])) Log.w(TAG, "replace: เปิด " + cn + " ไม่สำเร็จ");
-            }
-        });
-        h.postDelayed(new Runnable() {
-            public void run() {
+                boolean placed = SplitScreen.place(app, cn, rects[slot]);
+                // รอจนหน้าต่างแอพขึ้นจริงในกรอบ (ถามสถานะจริง ไม่ใช้ตัวจับเวลา) — ตัวเลือกแอพค้างบังช่องไว้ ไม่เห็นหน้าหลักแวบ
+                boolean ready = placed && SplitScreen.waitSlot(app, cn, rects[slot], gen, 4000);
+                if (placed && !ready && gen == SplitScreen.sGen) {
+                    SplitScreen.enforce(app, apps.subList(slot, slot + 1), new Rect[]{rects[slot]});
+                    ready = SplitScreen.waitSlot(app, cn, rects[slot], gen, 1500);
+                }
                 SplitScreen.animRestore(app);
                 if (gen != SplitScreen.sGen) return;   // ผู้ใช้ออกจากแบ่งจอระหว่างรอ → ห้ามดึงหน้าต่างกลับขึ้นมา
-                SplitScreen.enforce(app, apps.subList(slot, slot + 1), new Rect[]{rects[slot]});
-                // ดึงทุกหน้าต่างขึ้นหน้าพื้นดำ (แอพที่เพิ่งเปิดอาจดันหน้าต่างอื่นลง) — แอพใหม่ขึ้นท้ายสุด
-                List<SplitScreen.TaskRec> ts = SplitScreen.tasks();
-                for (int i = 0; i < apps.size(); i++) {
-                    if (i == slot || apps.get(i) == null) continue;
-                    SplitScreen.TaskRec t = find(ts, apps.get(i).getPackageName());
+                if (!ready) {   // เปิดไม่ขึ้น → คืนช่องเป็นตัวเลือกแอพ ให้เลือกใหม่
+                    Log.w(TAG, "replace: เปิด " + cn + " ไม่สำเร็จ");
+                    main().post(new Runnable() {
+                        public void run() {
+                            if (gen != SplitScreen.sGen || sApps == null || slot >= sApps.size()) return;
+                            sApps.set(slot, null);
+                            sPickerRects.put(slot, new Rect(rects[slot]));
+                            SplitScreen.sSession.remove(cn.getPackageName());
+                            SlotPicker.rearm();
+                            if (!SlotPicker.showing(slot)) showPicker(app, slot, rects[slot]);
+                        }
+                    });
+                    return;
+                }
+                android.os.SystemClock.sleep(SplitScreen.SETTLE_MS);   // ให้แอพวาดหน้าตามขนาดช่องก่อนเอาตัวเลือกออก
+                if (gen != SplitScreen.sGen) return;
+                if (oldBackdrop) {   // ชุด CarPlay (มีพื้นดำ): แอพใหม่อาจดันหน้าต่างอื่นลง → ดึงทุกหน้าต่างขึ้นหน้าพื้นดำ แอพใหม่ขึ้นท้ายสุด
+                    List<SplitScreen.TaskRec> ts = SplitScreen.tasks();
+                    for (int i = 0; i < apps.size(); i++) {
+                        if (i == slot || apps.get(i) == null) continue;
+                        SplitScreen.TaskRec t = find(ts, apps.get(i).getPackageName());
+                        if (t != null) SplitScreen.toFront(app, t.id);
+                    }
+                    SplitScreen.TaskRec t = find(ts, cn.getPackageName());
                     if (t != null) SplitScreen.toFront(app, t.id);
                 }
-                SplitScreen.TaskRec t = find(ts, cn.getPackageName());
-                if (t != null) SplitScreen.toFront(app, t.id);
                 Log.i(TAG, "replace slot " + slot + " -> " + cn.flattenToShortString());
-                show(app, apps, rects);
+                show(app, apps, rects);   // เอาตัวเลือกออก + ปุ่ม ◀ ✕ + เส้นแบ่งทั้งชุด
             }
-        }, 1500);
+        });
     }
 
     // ---------- รอบตรวจ ----------
     private static void startTicking(final Context app) {
+        startGearWatch(app);
         if (sTick != null) main().removeCallbacks(sTick);
         sTick = new Runnable() {
             public void run() {
-                if (sBtns.isEmpty()) return;
+                if (sBtns.isEmpty()) { stopGearWatch(); return; }
                 checkNow(app);
-                main().postDelayed(this, 1000);
+                main().postDelayed(this, 300);
             }
         };
         main().post(sTick);
     }
 
-    /** ตรวจทันที (รอบ 1 วิ / พื้นดำ onStop / หลังกด ◀) · อ่านสถานะบนเธรดเบื้องหลัง แล้วตัดสินบน main */
+    // ---------- เฝ้าเกียร์ (ความปลอดภัย) ----------
+    // แยกเธรดเอง ไม่พึ่งเธรด split: เธรดนั้นบล็อกรอหน้าต่างได้หลายวิ (waitSlot/replace) ระหว่างนั้นรอบตรวจปกติไม่ได้ทำงาน
+    // ทุก 250 ms · เกียร์ R หรืออ่านเกียร์ไม่ได้ = ซ่อนตัวเลือกแอพ/เส้นแบ่ง/ปุ่ม ◀✕ ทันที (fail closed) · คืนให้รอบตรวจปกติ
+    private static volatile int sGearTok;
+    private static volatile boolean sGearBad;
+
+    private static void startGearWatch(final Context app) {
+        final int tok = ++sGearTok;
+        new Thread(new Runnable() {
+            public void run() {
+                while (tok == sGearTok) {
+                    Integer g = null;
+                    try { g = ReverseWatch.readGear(app); } catch (Throwable ignored) {}
+                    boolean bad = g == null || ReverseWatch.isReverse(g);
+                    if (bad && !sGearBad) {
+                        Log.i(TAG, "เกียร์ " + g + " → ซ่อนทุกอย่างของแบ่งจอ");
+                        main().postAtFrontOfQueue(new Runnable() { public void run() { hideAllNow(app); } });
+                    }
+                    sGearBad = bad;
+                    SystemClock.sleep(250);
+                }
+            }
+        }, "ex2-split-gear").start();
+    }
+
+    private static void stopGearWatch() { sGearTok++; sGearBad = false; }
+
+    /** main thread · ซ่อนทุก overlay ของแบ่งจอ (ไม่จบแบ่งจอ — รอบตรวจคืนให้เมื่อเกียร์กลับมาปกติ) */
+    private static void hideAllNow(Context app) {
+        if (sBtns.isEmpty()) return;
+        sCovered = true;
+        SlotPicker.setVisible(false);
+        SplitDividers.setVisible(false);
+        CarPlayDivider.setVisible(false);
+        WindowManager wm = (WindowManager) app.getSystemService(Context.WINDOW_SERVICE);
+        for (Btn b : sBtns) if (b.shown) { try { wm.removeView(b.view); } catch (Throwable ignored) {} b.shown = false; }
+    }
+
+    /** มีงานตรวจค้างคิวเธรด split อยู่แล้ว (เธรดบล็อก) → ไม่ต่อคิวซ้ำทุก 0.3 วิ */
+    private static volatile boolean sCheckQueued;
+
+    /** ตรวจทันที (รอบ 0.3 วิ / พื้นดำ onStop / หลังกด ◀) · อ่านสถานะบนเธรดเบื้องหลัง แล้วตัดสินบน main */
     static void checkNow(final Context ctx) {
         final Context app = ctx.getApplicationContext();
-        if (sBtns.isEmpty()) return;
+        if (sBtns.isEmpty() || SplitScreen.sFinishing || sCheckQueued) return;
         final List<Btn> snap = new ArrayList<Btn>(sBtns);
         final int gen = SplitScreen.sGen;
+        sCheckQueued = true;
         SplitScreen.worker().post(new Runnable() {
             public void run() {
+                sCheckQueued = false;
                 final List<SplitScreen.TaskRec> ts = SplitScreen.tasks();
                 if (ts.isEmpty()) return;   // อ่านไม่ได้ → ไม่ตัดสินอะไร
-                boolean reverse = false;
-                try { reverse = ReverseWatch.isReverse(ReverseWatch.readGear(app)); } catch (Throwable ignored) {}
+                boolean reverse = true;   // อ่านเกียร์ไม่ได้ = ถือว่าถอย: ซ่อน overlay และไม่ขยับหน้าต่าง (fail closed)
+                try { Integer g = ReverseWatch.readGear(app); reverse = g == null || ReverseWatch.isReverse(g); } catch (Throwable ignored) {}
                 boolean interactive = true;
                 try { interactive = ((PowerManager) app.getSystemService(Context.POWER_SERVICE)).isInteractive(); } catch (Throwable ignored) {}
                 Set<String> pkgs = new HashSet<String>();
                 for (Btn b : snap) pkgs.add(b.pkg);
                 SplitScreen.TaskRec top = ts.get(0);
-                boolean backdropVisible = false;
+                final boolean usesBackdrop = sBackdrop;
+                boolean backdropVisible = !usesBackdrop;   // ชุดธรรมดาไม่มีพื้นดำ = ไม่ต้องเช็ค
                 SplitScreen.TaskRec backdrop = null;
-                for (SplitScreen.TaskRec t : ts) if (SplitScreen.isBackdrop(t)) { backdrop = t; backdropVisible = t.visible; break; }
-                boolean ours = SplitScreen.isBackdrop(top) || pkgs.contains(top.pkg);
+                if (usesBackdrop) for (SplitScreen.TaskRec t : ts) if (SplitScreen.isBackdrop(t)) { backdrop = t; backdropVisible = t.visible; break; }
+                boolean ours = SplitScreen.isBackdrop(top) || pkgs.contains(top.pkg) || SplitScreen.sSession.contains(top.pkg);   // sSession: รวมแอพที่เพิ่งเลือก กำลังเปิด
                 final boolean covered = reverse || !ours || !backdropVisible;
+                // แอพอื่นขึ้นเต็มจอทับแบ่งจอ (ไม่ใช่ถอย/จอดับ) นานพอ → จำชุดไว้ให้กลับมา (ปุ่มลอย)
+                if (interactive && !reverse && gen == SplitScreen.sGen && System.currentTimeMillis() - SplitScreen.sLaunchAt > 3000) {
+                    long nowMs = System.currentTimeMillis();
+                    if (!ours) {
+                        if (sOverSince == 0) sOverSince = nowMs;
+                        else if (sOverSince > 0 && nowMs - sOverSince >= 1500) { SplitResume.arm(app, completeSet(), false); sOverSince = -1; }   // arm ครั้งเดียวต่อรอบที่ถูกทับ (-1 = arm แล้ว)
+                    } else sOverSince = 0;   // กลับมา: SplitResume.poll ตัดสินเอง (ช่องจมอยู่ = แบ่งจอใหม่ · มองเห็นครบ = ล้าง pending)
+                }
                 // ข้อมูลต่อปุ่ม
                 final int n = snap.size();
                 final boolean[] alive = new boolean[n], stackVis = new boolean[n];
@@ -325,15 +445,18 @@ final class SplitBackButtons {
                 // จบ/ดึงกลับ — เฉพาะตอนจอเปิดใช้งาน และพ้นช่วงกำลังเปิดชุด
                 int action = 0;   // 1 = จบแบ่งจอ, 2 = ดึงแบ่งจอกลับขึ้นมา
                 if (interactive && !reverse && System.currentTimeMillis() - SplitScreen.sLaunchAt > 3000) {
-                    if (top.pkg.equals(SplitScreen.homePkg(app))) action = 1;
+                    if (SplitScreen.isHome(app, top)) action = 1;
                     else if (pkgs.contains(top.pkg) && top.mode == SplitScreen.WINDOWING_MODE_FREEFORM && !backdropVisible) action = 2;
                 }
                 if (action == 1) {
                     Log.i(TAG, "หน้าหลักขึ้นบนสุด → จบแบ่งจอ");
-                    if (gen == SplitScreen.sGen) SplitScreen.endSession(app);
+                    if (gen == SplitScreen.sGen) {
+                        SplitResume.arm(app, completeSet(), true);   // ผู้ใช้ไปหน้าหลัก (ไม่ได้ปิดแบ่งจอ) → จำชุดไว้ 10 นาที
+                        SplitScreen.endSession(app);
+                    }
                     return;
                 }
-                if (action == 0 && !covered && gen == SplitScreen.sGen) {   // หน้าต่างหลุดไปอยู่ใต้พื้นดำ → ดึงขึ้น
+                if (action == 0 && usesBackdrop && !covered && gen == SplitScreen.sGen) {   // หน้าต่างหลุดไปอยู่ใต้พื้นดำ → ดึงขึ้น (ชุดธรรมดาไม่มีพื้นดำ ไม่ต้องดึง = ไม่สลับโฟกัสให้แอพเพลงสะดุด)
                     long now = System.currentTimeMillis();
                     for (int i = 0; i < n; i++) {
                         Btn b = snap.get(i);
@@ -350,7 +473,7 @@ final class SplitBackButtons {
                     SplitScreen.toFront(app, top.id);
                 }
                 main().post(new Runnable() {
-                    public void run() { if (gen == SplitScreen.sGen) apply(app, snap, covered, alive, stackVis, rs, newer); }
+                    public void run() { if (gen == SplitScreen.sGen && !SplitScreen.sFinishing) apply(app, snap, covered, alive, stackVis, rs, newer); }
                 });
             }
         });
@@ -361,6 +484,7 @@ final class SplitBackButtons {
         WindowManager wm = (WindowManager) app.getSystemService(Context.WINDOW_SERVICE);
         Point scr = new Point();
         wm.getDefaultDisplay().getRealSize(scr);
+        covered = covered || sGearBad;   // ผลตรวจที่อ่านเกียร์ก่อนเข้า R ไม่มีสิทธิ์เอา overlay กลับขึ้นมา
         sCovered = covered;
         SlotPicker.setVisible(!covered);
         SplitDividers.setVisible(!covered);
@@ -392,10 +516,12 @@ final class SplitBackButtons {
                 continue;
             }
             b.lastRect = new Rect(r);
-            b.lp.x = r.left + r.width() / 2 - b.lp.width / 2;   // กลางแถบบน (ปุ่ม ✕/ขยาย ของระบบอยู่ขอบซ้ายหรือขวา)
-            b.lp.y = r.top + dp(app, 4);
+            int nx = r.left + r.width() / 2 - b.lp.width / 2;   // กลางแถบบน (ปุ่ม ✕/ขยาย ของระบบอยู่ขอบซ้ายหรือขวา)
+            int ny = r.top + dp(app, 4);
+            boolean moved = nx != b.lp.x || ny != b.lp.y;   // relayout เฉพาะตอนย้ายจริง — เดิมทุก 300 ms (Fable 12 ธ.ค.)
+            b.lp.x = nx; b.lp.y = ny;
             try {
-                if (b.shown) wm.updateViewLayout(b.view, b.lp);
+                if (b.shown) { if (moved) wm.updateViewLayout(b.view, b.lp); }
                 else { wm.addView(b.view, b.lp); b.shown = true; }
             } catch (Throwable t) { Log.w(TAG, "layout", t); }
         }
@@ -405,6 +531,11 @@ final class SplitBackButtons {
      *  true = ปิดครบทุกช่อง (จบแบ่งจอแล้ว) */
     private static boolean gone(final Context app, Btn b) {
         if (!sBtns.contains(b)) return false;
+        if (sApps != null && SplitScreen.isSimplePair(sApps)) {   // แบ่งจอ 2 ช่อง: ช่องหนึ่งปิด → อีกแอพเต็มจอ
+            Log.i(TAG, "ช่อง " + b.slot + " (" + b.pkg + " task " + b.task + ") ปิดแล้ว → อีกช่องเต็มจอ");
+            SplitScreen.finishSplit(app, -1, false);
+            return true;
+        }
         Log.i(TAG, "ช่อง " + b.slot + " (" + b.pkg + " task " + b.task + ") ปิดแล้ว → ตัวเลือกแอพ");
         WindowManager wm = (WindowManager) app.getSystemService(Context.WINDOW_SERVICE);
         if (b.shown) { try { wm.removeView(b.view); } catch (Throwable ignored) {} b.shown = false; }
@@ -412,6 +543,7 @@ final class SplitBackButtons {
         SplitDividers.clear(app);
         if (b.pkg.startsWith(SplitScreen.CARPLAY_PKG)) CarPlayDivider.clear(app);
         if (sBtns.isEmpty()) {     // ปิดครบทุกหน้าต่าง → จบแบ่งจอ (คืนหน้าต่างที่ถูกย่อไว้เป็นเต็มจอด้วย)
+            SplitResume.cancel(app);
             clearNow(app);
             SplitScreen.worker().post(new Runnable() { public void run() { SplitScreen.endSession(app); } });
             return true;

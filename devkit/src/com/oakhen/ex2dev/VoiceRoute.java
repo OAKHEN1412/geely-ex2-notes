@@ -63,6 +63,7 @@ final class VoiceRoute {
      */
     static boolean isFast(String said, boolean matched, String kind) {
         if (!matched) return false;
+        if (kind != null && (kind.equalsIgnoreCase("split") || kind.equalsIgnoreCase("split_last") || kind.equalsIgnoreCase("split_end"))) return true;   // แบ่งจอ/แบ่งจอเดิม: ทำในเครื่องได้เสมอ ไม่จำกัดความยาว (ไม่เจอแอป → ตกไป Claude)
         String c = compact(said);
         if (c.isEmpty() || c.length() > FAST_MAX_CHARS) return false;
         String k = kind == null ? "" : kind.toLowerCase(Locale.US);

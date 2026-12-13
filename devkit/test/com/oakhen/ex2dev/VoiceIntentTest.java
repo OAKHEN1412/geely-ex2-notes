@@ -46,7 +46,30 @@ public class VoiceIntentTest {
         splitOf("แบ่งจอยูทูปกับคาร์เพลย์และแผนที่", "ยูทูป", "คาร์เพลย์", "แผนที่");
         splitOf("แบ่งจอระหว่าง Spotify กับ Google Maps", "Spotify", "Google Maps");
         say("แบ่งจอ", VoiceIntent.Kind.SPLIT);
-        check(VoiceIntent.parse("แบ่งจอ").apps.isEmpty(), "\"แบ่งจอ\" เฉย ๆ → apps ว่าง (VoiceAssistant ถามกลับ)");
+        check(VoiceIntent.parse("แบ่งจอ").apps.isEmpty(), "\"แบ่งจอ\" เฉย ๆ → apps ว่าง (VoiceAssistant: แบ่งจอแอพหน้าจอ + ตัวเลือกแอพทางขวา)");
+        splitOf("แบ่งจอ แผนที่", "แผนที่");
+        splitOf("เปิด YouTube และแบ่งหน้าจอเปิด Map", "YouTube", "Map");   // ได้ยินจริงบนรถ 10 ธ.ค.
+        splitOf("แบ่งหน้าจอ ยูทูป กับ แมพ", "ยูทูป", "แมพ");
+        splitOf("ขอแยกหน้าจอเปิดแอป Spotify กับ Maps", "Spotify", "Maps");
+        splitOf("split screen youtube and maps", "youtube", "maps");   // แอพเดียว = แอพหน้าจออยู่ซ้าย แผนที่ขวา (SplitScreen.quickSplit)
+
+        System.out.println("2b) แบ่งจอเดิม (ต้องจับก่อน SPLIT ปกติ — ไม่ใช่แอพชื่อ \"เดิม\")");
+        for (String p : new String[]{"แบ่งจอเดิม", "แบ่งจอ เดิม", "แบ่งหน้าจอเดิม", "กลับไปแบ่งจอ", "กลับไปแบ่งจอเดิม", "กลับมาแบ่งจอ", "แบ่งจอเหมือนเดิม",
+                "แบ่งจอ เหมือนเดิม ครับ", "ช่วยแบ่งจอเหมือนเดิมหน่อย", "แบ่งจอแบบเดิม", "แบ่งจอล่าสุด", "แบ่งจออีกที", "แยกจอเดิม", "restore split screen", "split screen again"}) {
+            say(p, VoiceIntent.Kind.SPLIT_LAST);
+        }
+        System.out.println("2c) ปิดแบ่งจอ → SPLIT_END (ไม่ใช่ SPLIT[ปิด] / CANCEL)");
+        for (String p : new String[]{"ปิดแบ่งจอ", "ปิดแบ่งหน้าจอ", "ออกจากแบ่งจอ", "เลิกแบ่งจอ", "ยกเลิกแบ่งจอ", "จบแบ่งจอ", "ไม่แบ่งจอ",
+                "ปิดแบ่งจอหน่อย", "ช่วยปิดแบ่งจอครับ", "ปิด แบ่งจอ", "เลิกแบ่งจอได้แล้ว", "close split screen", "exit split screen"}) {
+            say(p, VoiceIntent.Kind.SPLIT_END);
+        }
+        say("ยกเลิก", VoiceIntent.Kind.CANCEL);   // ยังเป็น CANCEL
+        say("แบ่งจอ", VoiceIntent.Kind.SPLIT);
+        say("แบ่งหน้าจอ", VoiceIntent.Kind.SPLIT);
+        say("split screen", VoiceIntent.Kind.SPLIT);
+        splitOf("แบ่งจอ ยูทูป กับ แมพ", "ยูทูป", "แมพ");   // ห้ามเปลี่ยนผล
+        splitOf("แบ่งจอ ยูทูป กับ แมพ ครับ", "ยูทูป", "แมพ");
+        splitOf("แบ่งจอ แผนที่", "แผนที่");
 
         System.out.println("3) นำทาง");
         say("ไป ตลาดไท", VoiceIntent.Kind.NAVIGATE, "ตลาดไท", null);
