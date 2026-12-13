@@ -43,6 +43,10 @@ fi
 
 echo ">>> ลงแอป ($(du -h "$APK" | cut -f1))"
 "$ADB" -s "$DEV" install -r "$(cygpath -w "$APK" 2>/dev/null || echo "$APK")" | tail -1
+# AotKeeper (แอปคอมไพล์ AOT ให้แอปที่อัปเดต เฉพาะจอด P): สคริปต์ root อยู่ที่ /data/local/tmp (รันด้วย sh จึงไม่ต้อง chmod) · ตัด CR กันไฟล์ถูกแปลงเป็น CRLF
+AOTSH="$(mktemp)"; tr -d '\r' < "$R/devkit/data/root/aot_keep.sh" > "$AOTSH"
+MSYS_NO_PATHCONV=1 "$ADB" -s "$DEV" push "$(cygpath -w "$AOTSH" 2>/dev/null || echo "$AOTSH")" /data/local/tmp/aot_keep.sh >/dev/null && echo "    aot_keep.sh -> /data/local/tmp" || echo "    !!! push aot_keep.sh ไม่สำเร็จ (AotKeeper จะเลิกลองจนกว่าแอปรีสตาร์ท)"
+rm -f "$AOTSH"
 sleep 6
 "$ADB" -s "$DEV" shell "dumpsys package com.geely.ex2.tools | grep -m1 versionName; pidof com.geely.ex2.tools >/dev/null && echo '    service: running' || echo '    !!! service ไม่รัน'"
 echo ">>> เสร็จ · log: adb -s $DEV logcat -s EX2Ble EX2Tailscale EX2Climate EX2Web"

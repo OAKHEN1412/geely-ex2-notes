@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # install_all_car.sh — รอรถออนไลน์ + จอด P (เช็ก 2 ครั้งห่าง 10 วิ) แล้วลงทุกอย่างรวดเดียว + ตรวจผล + เก็บ log หาเหตุจอรีบูต
 #   ใช้:  bash tools/install_all_car.sh            (รอสูงสุด WAIT_H ชม. ค่าเริ่ม 12)
-#   env:  OAK_APK / NAV_APK / PERC(=deploy_live.sh)  = ไฟล์ที่จะลง (ว่าง = ข้าม) · OUT = ที่เก็บผล · CARS = รายการที่อยู่รถ
+#   env:  SET_HOME=1 (ค่าเริ่ม 0) = ตั้ง OAKHEN Home เป็น HOME หลังลงเสร็จ+จอด P · OAK_APK / NAV_APK / PERC(=deploy_live.sh)  = ไฟล์ที่จะลง (ว่าง = ข้าม) · OUT = ที่เก็บผล · CARS = รายการที่อยู่รถ
 #   ลำดับ: navapp → OAKHEN → แอป AI perception (+โมเดล) · ออกจาก P กลางทาง = หยุดทันที
 ADB="${ADB:-$LOCALAPPDATA/Android/Sdk/platform-tools/adb.exe}"
 R="C:/Users/Pishe/Desktop/geely-ex2-notes"
 OAK_APK="${OAK_APK-$R/_signed-apk/EX2-BY-OAKHEN.apk}"
-NAV_APK="${NAV_APK-$R/navapp/app/build/outputs/apk/osm/release/app-osm-release.apk}"
-PERC="${PERC-$R/tools/realityview/live/perception/deploy_live.sh}"   # ติดตั้งแอป AI + โมเดล 2 ตัว + start
+NAV_APK="${NAV_APK-}"   # แอปนำทางถอดออกแล้ว (12 ธ.ค.) · ใส่ NAV_APK=... ถ้าจะลงอีก
+PERC="${PERC-}"   # แอป AI ถอดออกแล้ว (9 ธ.ค.) · ใส่ PERC=.../deploy_live.sh ถ้าจะลงอีก
 CARS="${CARS:-192.168.0.246:5555 100.76.174.70:5555}"
 OUT="${OUT:-C:/Users/Pishe/AppData/Local/Temp/claude/s/900344984208/scratchpad/install_all}"
 WAIT_H="${WAIT_H:-12}"
@@ -30,6 +30,14 @@ parked() {  # 0 = ยืนยันได้ว่าเกียร์ P แ�
   G=$(echo "$L" | sed -n 's/.*"gear":\([0-9]*\).*/\1/p'); V=$(echo "$L" | sed -n 's/.*"speed":\([0-9.]*\).*/\1/p')
   LAST="gear=${G:-?} speed=${V:-?}"
   [ "$G" = 4 ] && [ -n "$V" ] && awk "BEGIN{exit !($V < 1)}"
+}
+# ลิงก์ต้องไวพอ (Wi-Fi รถแย่ = push 30 MB ไม่จบ + แย่งเน็ตคนในรถ): adb shell 3 ครั้งต้องตอบ < 1.5 วิทุกครั้ง
+link_ok() {
+  local i t0 t1
+  for i in 1 2 3; do
+    t0=$(date +%s%N); sh_car 'echo ok' 10 | grep -q ok || return 1; t1=$(date +%s%N)
+    [ $(( (t1 - t0) / 1000000 )) -lt 1500 ] || { LAST="$LAST ลิงก์ช้า $(( (t1 - t0) / 1000000 ))ms"; return 1; }
+  done
 }
 # push แบบเช็กขนาด + ลองซ้ำ (ลิงก์ DERP หลุดบ่อย) — ห้ามเขียนลง /dev/*
 push_chk() {  # $1 local  $2 remote(/data/local/tmp/...)
@@ -55,7 +63,7 @@ while :; do
   [ $(date +%s) -gt $end ] && { say "หมดเวลารอ"; exit 1; }
   if find_car; then
     TOKL=$(tok)
-    if parked; then sleep 10; parked && break; fi
+    if parked && link_ok; then sleep 10; parked && break; fi
   fi
   sleep 30
 done
@@ -72,8 +80,22 @@ sh_car 'logcat -b events -d | grep -iE "boot_progress|am_crash|watchdog|sysui_" 
 say "เก็บ diag แล้ว → $D ($(cat "$D"/*.txt | wc -l) บรรทัด)"
 
 # ---- 2) ลงแอป ----
+# HOME ก่อนลง: บันทึก query + คำนวณ launcher เดิม (ไว้ย้อนกลับ) — SET_HOME=1 เท่านั้นที่เปลี่ยนค่า default (ค่าเริ่ม 0)
+SET_HOME="${SET_HOME:-0}"
+HOMEQ='cmd package query-activities -a android.intent.action.MAIN -c android.intent.category.HOME'
+sh_car "$HOMEQ" 60 > "$D/home_query.txt"
+ORIG_HOME=$(sh_car 'cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME' \
+  | sed -n 's/^[[:space:]]*\([A-Za-z0-9_.]*\/[A-Za-z0-9_.$]*\)[[:space:]]*$/\1/p' | grep -v '^com.geely.ex2.tools/' | grep -v FallbackHome | head -1)
+say "HOME ก่อนลง: query → $D/home_query.txt · launcher เดิม=${ORIG_HOME:-?} · SET_HOME=$SET_HOME"
+say "ย้อนกลับ HOME: adb -s $S shell cmd package set-home-activity ${ORIG_HOME:-<launcher เดิม>}   (หรือ bash tools/home_revert.sh $S)"
 inst "$NAV_APK" navapp
 inst "$OAK_APK" oakhen    # LiveTap (เฟรมกล้องหน้าให้แอป AI) อยู่ใน OAKHEN ตัวนี้ → ลงก่อน perception
+# สคริปต์ root ที่ OAKHEN เรียก (AotKeeper เลิกลองถ้าไม่มีไฟล์ จนแอปรีสตาร์ท) — เหมือน deploy_car.sh
+for f in aot_keep codecfix agefix; do
+  t=$(mktemp); tr -d '\r' < "$R/devkit/data/root/$f.sh" > "$t"
+  push_chk "$(cygpath -w "$t" 2>/dev/null || echo "$t")" /data/local/tmp/$f.sh && sh_car "chmod 755 /data/local/tmp/$f.sh" >/dev/null && say "$f.sh -> /data/local/tmp" || say "!!! push $f.sh ไม่สำเร็จ"
+  rm -f "$t"
+done
 sh_car 'am start-foreground-service -n com.geely.ex2.tools/com.oakhen.ex2dev.DevService >/dev/null 2>&1; dumpsys package com.geely.ex2.tools | grep -m1 versionName' | tee -a "$LOG"
 sh_car "pm path com.oakhen.nav >/dev/null 2>&1 && cmd package compile -m speed -f com.oakhen.nav | tail -1" 600 | sed "s/^/compile nav: /" | tee -a "$LOG"
 if [ -n "$PERC" ]; then
@@ -93,4 +115,11 @@ say "logd cpu: $(sh_car 'top -b -n 1 -o %CPU,ARGS | grep -m1 logd')"
 say "perception: $(curl -s -m 10 http://127.0.0.1:18811/status | head -c 600)"
 say "OAKHEN ai/status: $(curl -s -m 10 -H "x-token: $TOKL" http://127.0.0.1:18099/api/ai/status | head -c 400)"
 sh_car 'logcat -d | grep -E "LiveObjectFeed|Perception|LiveTap" | tail -20' | tee -a "$LOG"
+if [ "$SET_HOME" = 1 ]; then
+  if parked; then
+    say "ตั้ง HOME = OAKHEN Home: $(sh_car 'cmd package set-home-activity com.geely.ex2.tools/com.oakhen.ex2dev.TeslaHomeActivity' | tail -1)"
+    sh_car 'am force-stop com.geely.ex2.tools; am start-foreground-service -n com.geely.ex2.tools/com.oakhen.ex2dev.DevService >/dev/null 2>&1; echo restart=$?' | tee -a "$LOG"
+    say "ย้อนกลับ: adb -s $S shell cmd package set-home-activity ${ORIG_HOME:-<launcher เดิม>}"
+  else say "!!! SET_HOME=1 แต่ไม่ได้จอด P ($LAST) — ไม่ตั้ง HOME"; fi
+fi
 say "เสร็จ · gear ตอนจบ: $(parked; echo $LAST)"
